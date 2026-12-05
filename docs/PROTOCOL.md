@@ -56,7 +56,7 @@ Service ids:
 
 | id | service | notes |
 |----|---------|-------|
-| 3  | BACK | requests from the device; sub 5 = AGPS ephemeris, 6 = time, 2 = weather |
+| 3  | BACK | requests from the device; sub 2 = weather, 3 = air pressure, 4 = elevation, 5 = AGPS ephemeris, 6 = time |
 | 4  | firmware | |
 | 6  | cycling data | activities |
 | 7  | route plan | |
@@ -102,7 +102,7 @@ Sent in 244-byte chunks; result packet `02 15 … 03`, byte 7 = 0 on success.
 
 **The BSC300T rejects raw GPX (result 1). Routes must be CNX.**
 
-### CNX format – verified (without elevation)
+### CNX format – verified (elevation: see below)
 
 XML (see `poc/cnx.py` and `Cnx.kt`, modelled on the vendor app's converter):
 
@@ -115,7 +115,13 @@ XML (see `poc/cnx.py` and `Cnx.kt`, modelled on the vendor app's converter):
 `Tracks`: first point absolute (7 decimals, truncated); second point the first
 difference, every further point the second difference
 `p[i] − 2·p[i−1] + p[i−2]` of lat/lon in 1e-7°; third value is the elevation
-difference in whole metres (Freewheel sends 0). Distance in km.
+difference in whole metres. Distance in km.
+
+The vendor app's encoder supports elevation, but the app always passes 0.
+Freewheel sends real elevations: absolute values are rounded to whole metres
+first and then differenced, so the profile does not drift; points without
+elevation take their neighbour's value. Whether the BSC300T uses them
+(elevation profile) is being tested.
 
 In practice: Freewheel simplifies tracks with Ramer–Douglas–Peucker (2 m
 tolerance) before encoding, e.g. 369 → 230 points; navigation on the device
@@ -139,10 +145,39 @@ Frame.build(service 3, sub 6, op 2,
 The device acknowledges with a result packet `02 03 06 FF 02 … 00` on "fourth",
 sets its clock and stops asking.
 
-### AGPS ephemeris – not implemented
+### Weather – format verified, display being tested
+
+The device may ask with `03 03 02 …` (BACK, sub 2); the weather can also be
+sent unsolicited, e.g. after connecting and then hourly. Packet on "fourth":
+
+```
+Frame.build(service 3, sub 2, op 2, back_msg{
+  1: 3, 2: 2, 3: 2,
+  4: {1: code, 2: max °C, 3: min °C, 4: rain %, 5: "yyyy-MM-dd"}            × 3 (today + 2 days)
+  5: {1: temp °C, 2: code, 3: day max, 4: day min, 5: "yyyy-MM-dd HH:mm",
+      6: wind direction ° (string), 7: wind speed (string)}                  current
+  6: {1: code, 2: temp °C, 3: rain %, 4: "yyyy-MM-dd HH:mm",
+      5: wind direction ° (string), 6: wind speed (string)}                  × 4 (next hours)
+  7: {1: air pressure hPa}                                                   optional
+})
+```
+
+- Temperatures are int32 (negative values as 10-byte varints).
+- Condition codes are QWeather icon codes (100 sunny, 101 cloudy, 104 overcast,
+  300 showers, 305–307 rain, 400–402 snow, 501 fog, 999 unknown …).
+- Times are in UTC according to Gadgetbridge.
+- Freewheel reproduces a vendor-app packet byte for byte (unit test
+  `WeatherTest`, vector from Gadgetbridge). In that capture the current wind
+  speed is `2` and the hourly ones `13`; whether the device expects km/h or
+  the Beaufort scale is not confirmed. Freewheel sends km/h, like Gadgetbridge.
+
+### AGPS ephemeris – not planned
 
 `03 03 05 FF 01 …` (BACK, sub 5). Left unanswered, the device repeats it
-roughly every 90 s; this does no harm.
+roughly every 90 s; this does no harm. The vendor app answers with EPO files
+(GPS, BeiDou, GLONASS, Galileo) from the iGPSPORT server, which requires a
+vendor account, so Freewheel does not support it. Without it the first GPS fix
+after a long break just takes a little longer.
 
 ### Cycling status push – derived, not yet observed
 
@@ -155,5 +190,11 @@ vendor app uses the same transition to start its ride sync.
 ## Open points
 
 - Confirm the cycling status push during a real ride.
-- CNX with elevation and turn-by-turn `<Navs>` not tested.
-- AGPS, weather, firmware update and device settings are not implemented.
+- Does the device show an elevation profile for routes with elevation?
+- Weather: confirm the display, the time zone of the time fields and the wind unit.
+- Air pressure (sub 3) and elevation (sub 4) requests have not been seen yet.
+- Device settings (user data, units) are not implemented.
+
+Not planned: AGPS (needs a vendor account), firmware updates (only from the
+vendor's server; a failed transfer could brick the device), turn-by-turn
+`<Navs>` (the vendor app leaves them empty too).

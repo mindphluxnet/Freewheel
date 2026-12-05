@@ -85,6 +85,16 @@
     <string name="err_delete_failed">Deleting failed (code %d)</string>
     <string name="err_strava_not_connected">Not connected to Strava</string>
     <string name="err_strava_timeout">Strava is still processing the file (timeout)</string>
+    <string name="weather_title">Weather</string>
+    <string name="weather_switch">Send weather to the bike computer</string>
+    <string name="weather_desc">Forecast from Open-Meteo for your approximate location (rounded to about 1 km).</string>
+    <string name="weather_background_hint">To keep the weather up to date while the app is closed, allow location access “All the time”.</string>
+    <string name="weather_allow">Allow</string>
+    <string name="weather_send_now">Send now</string>
+    <string name="weather_needs_location">Weather needs access to your approximate location</string>
+    <string name="busy_weather">Sending weather …</string>
+    <string name="msg_weather_sent">Weather sent to the bike computer</string>
+    <string name="err_no_location">No location available. Is location turned on?</string>
     <plurals name="route_points">
         <item quantity="one">%d point</item>
         <item quantity="other">%d points</item>

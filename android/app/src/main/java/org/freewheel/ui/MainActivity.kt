@@ -2,6 +2,7 @@ package org.freewheel.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -34,6 +35,14 @@ class MainActivity : ComponentActivity() {
         if (res.resultCode != RESULT_OK) engine.showMessage(getString(R.string.pairing_cancelled))
     }
 
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) engine.setWeatherEnabled(true) else engine.showMessage(getString(R.string.weather_needs_location))
+    }
+
+    /** On Android 11+ this opens the system page where "allow all the time" can be chosen. */
+    private val backgroundLocationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { engine.refreshPermissions() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         permissions.launch(
@@ -53,8 +62,24 @@ class MainActivity : ComponentActivity() {
                     onPickGpx = { pickGpx.launch(arrayOf("*/*")) },
                     onStravaLogin = { CustomTabsIntent.Builder().build().launchUrl(this, engine.strava.authorizeUri()) },
                     onAutoSync = ::setAutoSync,
+                    onWeather = ::setWeather,
+                    onWeatherBackground = { backgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) },
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        engine.refreshPermissions()
+    }
+
+    private fun setWeather(enabled: Boolean) {
+        when {
+            !enabled -> engine.setWeatherEnabled(false)
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ->
+                engine.setWeatherEnabled(true)
+            else -> locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
     }
 

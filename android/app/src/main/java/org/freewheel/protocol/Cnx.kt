@@ -126,7 +126,7 @@ object Cnx {
     fun encodeTracks(pts: List<TrackPoint>, withElevation: Boolean): String {
         val la = pts.map { trunc7(it.lat) }
         val lo = pts.map { trunc7(it.lon) }
-        val el = pts.map { if (withElevation) it.ele ?: 0.0 else 0.0 }
+        val el = if (withElevation) elevations(pts) else pts.map { 0.0 }
         val sb = StringBuilder()
         sb.append(la[0]).append(',').append(lo[0]).append(',').append(el[0])
         for (i in 1 until pts.size) {
@@ -145,7 +145,16 @@ object Cnx {
         return sb.toString()
     }
 
-    /** Inverse of [encodeTracks] (lat/lon only), used for verification. */
+    /**
+     * Whole metres per point. Rounding the absolute values (not each difference)
+     * keeps the profile from drifting; gaps take the neighbouring value.
+     */
+    private fun elevations(pts: List<TrackPoint>): List<Double> {
+        var last = pts.firstNotNullOfOrNull { it.ele } ?: return pts.map { 0.0 }
+        return pts.map { p -> p.ele?.let { last = it }; Math.round(last).toDouble() }
+    }
+
+        /** Inverse of [encodeTracks] (lat/lon only), used for verification. */
     fun decodeTracks(s: String): List<Pair<Double, Double>> {
         val parts = s.split(';').map { it.split(',') }
         val la = mutableListOf(parts[0][0].toDouble())

@@ -29,6 +29,9 @@ class IgpBleManager(context: Context) : BleManager(context) {
     /** Cycling status pushed by the device: 0 idle, 1 riding, 2 paused. */
     val cyclingStatus = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 
+    /** Emits whenever the device asks for weather data. */
+    val weatherRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     override fun isRequiredServiceSupported(gatt: BluetoothGatt): Boolean {
         for (ch in Channel.entries) {
             val service = gatt.getService(UUID.fromString(ch.service)) ?: continue
@@ -61,6 +64,10 @@ class IgpBleManager(context: Context) : BleManager(context) {
             }
             if (ev is Incoming.Packet && Messages.isStatusPush(ev.header)) {
                 cyclingStatus.tryEmit(ev.header.result)
+                continue
+            }
+            if (ev is Incoming.Packet && Messages.isWeatherRequest(ev.header)) {
+                weatherRequests.tryEmit(Unit)
                 continue
             }
             if (ev is Incoming.Packet && ev.header.kind == Frame.KIND_REQUEST) continue // e.g. AGPS: not supported

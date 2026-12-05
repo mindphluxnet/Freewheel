@@ -7,6 +7,11 @@ for the vendor app, reduced to what matters:
 - **Send routes** to the device: any GPX file (e.g. exported from Komoot and shared
   to the app) or your Strava routes
 - **Upload rides** to Strava, using your own Strava API application
+- **Automatic sync**: Android wakes the app when the paired bike computer is
+  nearby; new rides are imported and uploaded, also right after a ride ends
+- **Weather** on the device (optional): forecast from [Open-Meteo](https://open-meteo.com)
+  for your approximate location. Only the coordinates, rounded to about 1 km,
+  are sent to open-meteo.com; no account or API key is needed.
 
 Developed and tested with a **BSC300T**. Other iGPSPORT models (BSC100/200/300/500,
 iGS630/800, BiNavi) use the same protocol family and may work.
@@ -15,8 +20,9 @@ Not affiliated with iGPSPORT, Strava or Komoot.
 
 ## Status
 
-Early but working: device sync, FIT download, route upload/delete, Strava
-OAuth/upload/routes, time sync. Uploads go through an `UploadTarget` interface so
+Early but working: device sync (manual and automatic), FIT download, route
+upload/delete, Strava OAuth/upload/routes, time sync. Weather and elevation in
+routes are new and still being tested on the device. Uploads go through an `UploadTarget` interface so
 other services (e.g. a self-hosted server) can be added.
 
 ## Building

@@ -21,6 +21,7 @@ import org.freewheel.protocol.Messages
 import org.freewheel.protocol.OP_ADD
 import org.freewheel.protocol.RouteOp
 import org.freewheel.protocol.Svc
+import org.freewheel.protocol.WeatherReport
 import kotlin.random.Random
 
 class DeviceException(message: String) : Exception(message)
@@ -33,6 +34,12 @@ class IgpDevice(private val context: Context) {
     val state: Flow<ConnectionState> = ble.stateAsFlow()
     val isReady: Boolean get() = ble.isReady
     val cyclingStatus: Flow<Int> = ble.cyclingStatus
+    val weatherRequests: Flow<Unit> = ble.weatherRequests
+
+    /** Sends a weather report; the device does not need to be asked first. */
+    suspend fun sendWeather(w: WeatherReport) = lock.withLock {
+        ble.send(Channel.FOURTH, Messages.weather(w))
+    }
 
     suspend fun connect(device: BluetoothDevice) {
         ble.connect(device).retry(3, 200).useAutoConnect(false).timeout(20_000).suspend()

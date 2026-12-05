@@ -36,6 +36,7 @@ object RouteOp {
 }
 
 const val OP_ADD = 3
+const val BACK_WEATHER = 2
 const val BACK_EPHEMERIS = 5
 const val BACK_TIME = 6
 const val BACK_OP_SEND = 2
@@ -120,6 +121,15 @@ object Messages {
 
     /** Device status push (service 13); [FrameHeader.result] holds the cycling status. */
     fun isStatusPush(h: FrameHeader) = h.kind == Frame.KIND_REQUEST && h.service == Svc.DEV_STATUS
+
+    /** Weather for the device (BACK/WEATHER), sent on [Channel.FOURTH]; also the answer to a weather request. */
+    fun weather(w: WeatherReport): ByteArray = Frame.build(
+        Svc.BACK, BACK_WEATHER, BACK_OP_SEND,
+        pb { int(1, Svc.BACK); int(2, BACK_WEATHER); int(3, BACK_OP_SEND); weather(w) },
+    )
+
+    fun isWeatherRequest(h: FrameHeader) =
+        h.kind == Frame.KIND_REQUEST && h.service == Svc.BACK && h.sub == BACK_WEATHER
 
     fun isTimeRequest(h: FrameHeader) =
         h.kind == Frame.KIND_REQUEST && h.service == Svc.BACK && h.sub == BACK_TIME

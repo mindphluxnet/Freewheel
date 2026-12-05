@@ -25,6 +25,21 @@ class Settings(context: Context) {
         get() = p.getBoolean("auto_upload", true)
         set(v) = p.edit { putBoolean("auto_upload", v) }
 
+    // --- weather --------------------------------------------------------------
+    var weatherEnabled: Boolean
+        get() = p.getBoolean("weather_enabled", false)
+        set(v) = p.edit { putBoolean("weather_enabled", v) }
+
+    /** Last known approximate location (lat, lon, unix ms), for when no fresh fix is available. */
+    var lastLocation: Triple<Double, Double, Long>?
+        get() = if (!p.contains("loc_lat")) null else Triple(
+            p.getFloat("loc_lat", 0f).toDouble(), p.getFloat("loc_lon", 0f).toDouble(), p.getLong("loc_time", 0L),
+        )
+        set(v) = p.edit {
+            if (v == null) { remove("loc_lat"); remove("loc_lon"); remove("loc_time") }
+            else { putFloat("loc_lat", v.first.toFloat()); putFloat("loc_lon", v.second.toFloat()); putLong("loc_time", v.third) }
+        }
+
     // --- Strava ---------------------------------------------------------------
     var stravaClientId: String
         get() = p.getString("strava_client_id", null) ?: BuildConfig.STRAVA_CLIENT_ID

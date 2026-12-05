@@ -83,6 +83,16 @@
     <string name="err_delete_failed">Löschen fehlgeschlagen (Code %d)</string>
     <string name="err_strava_not_connected">Nicht mit Strava verbunden</string>
     <string name="err_strava_timeout">Strava verarbeitet die Datei noch (Zeitüberschreitung)</string>
+    <string name="weather_title">Wetter</string>
+    <string name="weather_switch">Wetter an den Radcomputer senden</string>
+    <string name="weather_desc">Vorhersage von Open-Meteo für deinen ungefähren Standort (auf etwa 1 km gerundet).</string>
+    <string name="weather_background_hint">Damit das Wetter auch bei geschlossener App aktuell bleibt, den Standortzugriff auf „Immer zulassen“ stellen.</string>
+    <string name="weather_allow">Erlauben</string>
+    <string name="weather_send_now">Jetzt senden</string>
+    <string name="weather_needs_location">Für das Wetter braucht die App Zugriff auf deinen ungefähren Standort</string>
+    <string name="busy_weather">Sende Wetter …</string>
+    <string name="msg_weather_sent">Wetter an den Radcomputer gesendet</string>
+    <string name="err_no_location">Kein Standort verfügbar. Ist die Standortermittlung eingeschaltet?</string>
     <plurals name="route_points">
         <item quantity="one">%d Punkt</item>
         <item quantity="other">%d Punkte</item>

@@ -158,6 +158,22 @@ class CnxTest {
     }
 }
 
+class CnxElevationTest {
+    @Test
+    fun elevationIsRoundedWithoutDriftAndGapsAreFilled() {
+        val pts = listOf(
+            TrackPoint(50.1, 10.2, 100.4),
+            TrackPoint(50.1001, 10.2, 101.0),
+            TrackPoint(50.1002, 10.2, null),
+            TrackPoint(50.1003, 10.2, 101.6),
+            TrackPoint(50.1004, 10.2, 102.2),
+        )
+        val ele = Cnx.encodeTracks(pts, withElevation = true).split(';').map { it.split(',')[2] }
+        // absolute 100, then differences of the rounded values 100, 101, 101, 102, 102
+        assertEquals(listOf("100.0", "1", "0", "1", "0"), ele)
+    }
+}
+
 class FitTest {
     /** Builds a tiny FIT file: one session message (start, distance, elapsed). */
     private fun tinyFit(): ByteArray {

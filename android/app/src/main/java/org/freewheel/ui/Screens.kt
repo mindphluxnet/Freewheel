@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -75,7 +77,14 @@ private enum class Tab(@StringRes val label: Int) { RIDES(R.string.tab_rides), R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAutoSync: (Boolean) -> Unit) {
+fun App(
+    vm: SyncEngine,
+    onPickGpx: () -> Unit,
+    onStravaLogin: () -> Unit,
+    onAutoSync: (Boolean) -> Unit,
+    onWeather: (Boolean) -> Unit,
+    onWeatherBackground: () -> Unit,
+) {
     val s by vm.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.RIDES) }
     val snackbar = remember { SnackbarHostState() }
@@ -138,7 +147,7 @@ fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAuto
             when (tab) {
                 Tab.RIDES -> RidesScreen(s, vm)
                 Tab.ROUTES -> RoutesScreen(s, vm, onPickGpx)
-                Tab.SETTINGS -> SettingsScreen(s, vm, onStravaLogin, onAutoSync)
+                Tab.SETTINGS -> SettingsScreen(s, vm, onStravaLogin, onAutoSync, onWeather, onWeatherBackground)
             }
         }
     }
@@ -339,11 +348,21 @@ private fun DeviceRouteRow(r: DeviceRoute, enabled: Boolean, onDelete: () -> Uni
 }
 
 @Composable
-private fun SettingsScreen(s: UiState, vm: SyncEngine, onStravaLogin: () -> Unit, onAutoSync: (Boolean) -> Unit) {
+private fun SettingsScreen(
+    s: UiState,
+    vm: SyncEngine,
+    onStravaLogin: () -> Unit,
+    onAutoSync: (Boolean) -> Unit,
+    onWeather: (Boolean) -> Unit,
+    onWeatherBackground: () -> Unit,
+) {
     var clientId by remember { mutableStateOf(vm.settings.stravaClientId) }
     var secret by remember { mutableStateOf(vm.settings.stravaClientSecret) }
     var autoUpload by remember { mutableStateOf(vm.settings.autoUpload) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.bike_computer), style = MaterialTheme.typography.titleMedium)
@@ -361,6 +380,27 @@ private fun SettingsScreen(s: UiState, vm: SyncEngine, onStravaLogin: () -> Unit
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (s.connected) OutlinedButton(onClick = { vm.disconnect() }) { Text(stringResource(R.string.disconnect)) }
                     if (s.deviceName != null) TextButton(onClick = vm::forgetDevice) { Text(stringResource(R.string.forget_device)) }
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.weather_title), style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.weather_switch))
+                        Text(stringResource(R.string.weather_desc), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = s.weatherEnabled, onCheckedChange = onWeather)
+                }
+                if (s.weatherEnabled) {
+                    if (!s.weatherBackground) {
+                        Text(stringResource(R.string.weather_background_hint), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = vm::sendWeatherNow, enabled = s.busy == null) { Text(stringResource(R.string.weather_send_now)) }
+                        if (!s.weatherBackground) TextButton(onClick = onWeatherBackground) { Text(stringResource(R.string.weather_allow)) }
+                    }
                 }
             }
         }

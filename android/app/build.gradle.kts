@@ -77,4 +77,5 @@ dependencies {
     implementation(libs.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json) // real org.json instead of the android.jar stubs
 }

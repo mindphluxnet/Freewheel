@@ -34,6 +34,9 @@ import org.freewheel.upload.RemoteRoute
 import org.freewheel.upload.StravaClient
 import org.freewheel.upload.UploadResult
 import org.freewheel.upload.UploadTarget
+import org.freewheel.weather.Locator
+import org.freewheel.weather.OpenMeteo
+import org.freewheel.protocol.WeatherReport
 
 /** A GPX route waiting for confirmation before it is sent to the device. */
 data class PendingRoute(val name: String, val track: Track, val distanceM: Double, val ascentM: Double)
@@ -51,6 +54,9 @@ data class UiState(
     val stravaAthlete: String? = null,
     val pendingRoute: PendingRoute? = null,
     val autoSync: Boolean = false,
+    val weatherEnabled: Boolean = false,
+    /** Location may be used while the app is closed ("allow all the time"). */
+    val weatherBackground: Boolean = false,
     val message: String? = null,
 )
 
@@ -66,6 +72,10 @@ class SyncEngine(private val context: Context) {
     val strava = StravaClient(context, settings)
     private val targets: List<UploadTarget> = listOf(strava)
     private val notifier = Notifier(context)
+    private val locator = Locator(context, settings)
+    private val openMeteo = OpenMeteo()
+    private var weatherCache: Pair<Long, WeatherReport>? = null
+    private var weatherJob: Job? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lock = Mutex()
@@ -78,6 +88,8 @@ class SyncEngine(private val context: Context) {
             stravaConnected = strava.isConfigured(),
             stravaAthlete = settings.stravaAthleteName,
             autoSync = Presence.isEnabled(context),
+            weatherEnabled = settings.weatherEnabled && locator.hasPermission(),
+            weatherBackground = locator.hasBackgroundPermission(),
         )
     )
     val state: StateFlow<UiState> = _state
@@ -93,9 +105,11 @@ class SyncEngine(private val context: Context) {
                     is ConnectionState.Disconnected -> R.string.conn_disconnected to false
                 }
                 _state.update { it.copy(connection = text, connected = connected) }
+                if (connected) startWeatherUpdates() else stopWeatherUpdates()
             }
         }
         scope.launch { watchRideEnd() }
+        scope.launch { device.weatherRequests.collect { pushWeatherQuietly() } }
     }
 
     val connectionState get() = device.state
@@ -273,7 +287,7 @@ class SyncEngine(private val context: Context) {
         val simple = track.simplified(2.0)
         val (dist, asc) = track.stats()
         Log.i(TAG, "route '$name': ${track.points.size} -> ${simple.points.size} points")
-        device.uploadRoute(name.take(60), Cnx.encode(simple), dist, asc) { d, t -> progress(str(R.string.busy_sending_route), d, t) }
+        device.uploadRoute(name.take(60), Cnx.encode(simple, withElevation = true), dist, asc) { d, t -> progress(str(R.string.busy_sending_route), d, t) }
         _state.update { it.copy(deviceRoutes = device.listRoutes()) }
         message(str(R.string.msg_route_sent, name))
     }
@@ -316,6 +330,68 @@ class SyncEngine(private val context: Context) {
         address?.let { settings.deviceAddress = it }
         name?.let { settings.deviceName = it }
         _state.update { it.copy(autoSync = enabled, deviceName = settings.deviceName) }
+    }
+
+    // --- weather --------------------------------------------------------------------
+    /** Called by the activity after the location permission was granted (or to switch off). */
+    fun setWeatherEnabled(enabled: Boolean) {
+        settings.weatherEnabled = enabled
+        refreshPermissions()
+        if (enabled && device.isReady) startWeatherUpdates() else if (!enabled) stopWeatherUpdates()
+    }
+
+    /** The app came to the foreground: permissions may have changed, and a fresh location is available. */
+    fun refreshPermissions() {
+        _state.update {
+            it.copy(
+                weatherEnabled = settings.weatherEnabled && locator.hasPermission(),
+                weatherBackground = locator.hasBackgroundPermission(),
+            )
+        }
+        if (_state.value.weatherEnabled) scope.launch { locator.locate() }
+    }
+
+    fun sendWeatherNow() = run(str(R.string.busy_weather)) {
+        ensureConnected()
+        pushWeather(maxAgeMs = 0)
+        message(str(R.string.msg_weather_sent))
+    }
+
+    /** While connected: send the weather now and then every hour (the device keeps the forecast). */
+    private fun startWeatherUpdates() {
+        if (!settings.weatherEnabled || weatherJob?.isActive == true) return
+        weatherJob = scope.launch {
+            delay(5_000) // let the connection settle and the ride sync start
+            while (true) {
+                pushWeatherQuietly()
+                delay(60 * 60_000L)
+            }
+        }
+    }
+
+    private fun stopWeatherUpdates() {
+        weatherJob?.cancel()
+        weatherJob = null
+    }
+
+    private suspend fun pushWeatherQuietly() {
+        if (!settings.weatherEnabled || !device.isReady) return
+        try {
+            pushWeather()
+        } catch (e: Exception) {
+            Log.w(TAG, "weather update failed", e)
+        }
+    }
+
+    private suspend fun pushWeather(maxAgeMs: Long = 30 * 60_000L) {
+        val now = System.currentTimeMillis()
+        val cached = weatherCache?.takeIf { now - it.first < maxAgeMs }?.second
+        val report = if (cached != null) cached else {
+            val (lat, lon) = locator.locate() ?: throw IllegalStateException(str(R.string.err_no_location))
+            openMeteo.fetch(lat, lon).also { weatherCache = now to it }
+        }
+        device.sendWeather(report)
+        Log.i(TAG, "weather sent: ${report.now.temp} °C, code ${report.now.code}")
     }
 
     /** Forget the paired bike computer (e.g. after it was reset and changed its address). */
