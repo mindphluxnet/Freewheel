@@ -287,7 +287,7 @@ class SyncEngine(private val context: Context) {
         val simple = track.simplified(2.0)
         val (dist, asc) = track.stats()
         Log.i(TAG, "route '$name': ${track.points.size} -> ${simple.points.size} points")
-        device.uploadRoute(name.take(60), Cnx.encode(simple, withElevation = true), dist, asc) { d, t -> progress(str(R.string.busy_sending_route), d, t) }
+        device.uploadRoute(name.take(60), Cnx.encode(simple) // no elevation, like the vendor app, dist, asc) { d, t -> progress(str(R.string.busy_sending_route), d, t) }
         _state.update { it.copy(deviceRoutes = device.listRoutes()) }
         message(str(R.string.msg_route_sent, name))
     }

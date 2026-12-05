@@ -117,11 +117,11 @@ difference, every further point the second difference
 `p[i] − 2·p[i−1] + p[i−2]` of lat/lon in 1e-7°; third value is the elevation
 difference in whole metres. Distance in km.
 
-The vendor app's encoder supports elevation, but the app always passes 0.
-Freewheel sends real elevations: absolute values are rounded to whole metres
-first and then differenced, so the profile does not drift; points without
-elevation take their neighbour's value. Whether the BSC300T uses them
-(elevation profile) is being tested.
+The vendor app's encoder supports elevation, but the app always passes 0 and
+sends CNX to every model; newer models show climbs from their own on-device
+data, and the BSC300T has no elevation display for routes. Freewheel therefore
+sends 0 as well. `Cnx.encodeTracks(withElevation = true)` remains available
+(absolute values rounded to whole metres before differencing, gaps filled).
 
 In practice: Freewheel simplifies tracks with Ramer–Douglas–Peucker (2 m
 tolerance) before encoding, e.g. 369 → 230 points; navigation on the device
@@ -190,7 +190,6 @@ vendor app uses the same transition to start its ride sync.
 ## Open points
 
 - Confirm the cycling status push during a real ride.
-- Does the device show an elevation profile for routes with elevation?
 - Weather: confirm the display, the time zone of the time fields and the wind unit.
 - Air pressure (sub 3) and elevation (sub 4) requests have not been seen yet.
 - Device settings (user data, units) are not implemented.
