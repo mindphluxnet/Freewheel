@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+re/
+poc/downloads/
+poc/logs/
+poc/routes/
+*.fit
+local.properties
+.gradle/
+build/
+.idea/
+strava.json
+.strava-token.json

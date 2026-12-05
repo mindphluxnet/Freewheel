@@ -1,0 +1,54 @@
+# Freewheel
+
+An open-source Android companion app for iGPSPORT bike computers – a replacement
+for the vendor app, reduced to what matters:
+
+- **Import rides** from the device as FIT files (over Bluetooth LE, no cloud account)
+- **Send routes** to the device: any GPX file (e.g. exported from Komoot and shared
+  to the app) or your Strava routes
+- **Upload rides** to Strava, using your own Strava API application
+
+Developed and tested with a **BSC300T**. Other iGPSPORT models (BSC100/200/300/500,
+iGS630/800, BiNavi) use the same protocol family and may work.
+
+Not affiliated with iGPSPORT, Strava or Komoot.
+
+## Status
+
+Early but working: device sync, FIT download, route upload/delete, Strava
+OAuth/upload/routes, time sync. Uploads go through an `UploadTarget` interface so
+other services (e.g. a self-hosted server) can be added.
+
+## Building
+
+Requirements: Android SDK (compileSdk 37.1), JDK 17+.
+
+```sh
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Strava
+
+Create your own API application at <https://www.strava.com/settings/api> with
+*Authorization Callback Domain* `localhost`, then enter Client ID and Secret in the
+app's settings. Optionally put them into a git-ignored `strava.json`
+(`{"client_id": "…", "client_secret": "…"}`) in the repository root to have them
+prefilled in debug builds.
+
+## Repository layout
+
+| path | content |
+|------|---------|
+| `android/` | the app (Kotlin, Jetpack Compose, Nordic BLE library) |
+| `android/app/src/main/java/org/freewheel/protocol` | pure-Kotlin protocol code, unit tested |
+| `docs/PROTOCOL.md` | protocol notes |
+| `poc/` | Python proof of concept (bleak) used to verify the protocol from a computer |
+
+## Credits & license
+
+The BLE protocol knowledge builds on the iGPSPORT support in
+[Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) by Vitaliy Tomin,
+Thomas Kuehne and contributors. Freewheel is licensed under the
+[GNU Affero General Public License v3.0](LICENSE).
