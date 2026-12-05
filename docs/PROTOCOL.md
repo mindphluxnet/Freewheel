@@ -1,85 +1,110 @@
 # iGPSPORT BSC300T – BLE protocol notes
 
-Verified against a BSC300T on 2026-12-05 with `poc/igp.py` (macOS, bleak).
-Base knowledge from [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge)
-(AGPL-3.0, `service/devices/igpsport`), cross-checked with the vendor app
-`com.qiwu.worldwide.ride` 8.11.00 (`com.igpsport.blelib`).
+Verified against a BSC300T (December 2026) with `poc/igp.py` (macOS, bleak)
+and the Freewheel Android app. Base knowledge from
+[Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge)
+(AGPL-3.0, `service/devices/igpsport`), cross-checked with the behaviour of the
+vendor app `com.qiwu.worldwide.ride` 8.11.00.
+
+Each section says whether it was **verified** on the device or is only
+**derived** from the vendor app.
 
 ## Transport
 
 - No pairing/bonding and no encryption needed.
+- The device advertises as `BSC…` (other models: `iGS…`, `BiNavi…`).
 - Four Nordic-UART-like services `6e400001-b5a3-f393-e0a9-e50e24dcXXXX`
-  with TX `6e400002-…` (write without response) and RX `6e400003-…` (notify):
+  with TX `6e400002-…` (write without response) and RX `6e400003-…` (notify).
+  Enable notifications on all four RX characteristics.
 
-  | name   | suffix | used for                                   |
-  |--------|--------|--------------------------------------------|
-  | first  | `ca9e` | general commands (firmware, factory, config)|
-  | second | `ca8e` | device → phone requests (time, weather…)   |
-  | third  | `ca7e` | activity list + FIT download               |
-  | fourth | `ca6e` | route list / upload / delete               |
+  | name   | suffix | used for                                          |
+  |--------|--------|---------------------------------------------------|
+  | first  | `ca9e` | general commands (firmware, factory, config)      |
+  | second | `ca8e` | requests from the device (time, AGPS, weather …)  |
+  | third  | `ca7e` | activity list + FIT download                      |
+  | fourth | `ca6e` | routes (list, upload, delete), answers to requests |
 
-- MTU 247 → 244-byte writes.
+- Request MTU 247 → writes of up to 244 bytes.
+- When the device is switched off it drops the link with reason `0x13`
+  (remote user terminated connection).
 
 ## Frame
 
 20-byte header, followed by a protobuf payload:
 
-| byte | meaning |
-|------|---------|
-| 0    | kind: `01` command/data, `02` result, `03` request from device |
-| 1    | main service (`service_type_index`) |
-| 2    | sub service (`FF` if unused) |
-| 3    | `FF` normal, `55` file request (activity), `AA` file upload |
-| 4    | operation |
-| 5–6  | `FF FF` |
-| 7–8  | payload length, big endian (result packets: byte 7 = result, 0 = OK) |
-| 9    | CRC-8 of payload |
-| 10   | `01` |
-| 11–18| `FF` |
-| 19   | CRC-8 of bytes 0–18 |
+| byte  | meaning |
+|-------|---------|
+| 0     | kind: `01` command/data, `02` result, `03` request/push from the device |
+| 1     | main service |
+| 2     | sub service (`FF` if unused) |
+| 3     | `FF` normal, `55` file request (activity), `AA` file upload |
+| 4     | operation |
+| 5–6   | `FF FF` |
+| 7–8   | payload length, big endian; in result and push packets byte 7 is the result/status value |
+| 9     | CRC-8 of the payload |
+| 10    | `01` |
+| 11–18 | `FF` |
+| 19    | CRC-8 of bytes 0–18 |
 
 CRC-8 is CRC-8/MAXIM (reflected poly `0x8C`, init 0).
 Long payloads span several notifications; reassemble until `20 + length` bytes.
 
-Service ids: 4 firmware, 6 cycling data, 7 route plan, 11 factory,
-12 config, 21 file operation, 3 "back" (device requests; sub 6 = time, 2 = weather).
+Example (Gadgetbridge test vector):
+`01 0c 14 ff 02 ff ff 00 06 4a 01 ff ff ff ff ff ff ff ff f0` + `08 0c 10 14 18 02`.
 
-## Activities (service 6, channel "third")
+Service ids:
 
-1. Send `cycling_data_msg{service_type=6, op=LIST_GET(1)}` with byte 3 = `55`.
-2. Reply op `LIST_SEND(2)`: repeated field 3 `{1: timestamp (FIT epoch), 2: size, 3: user_id, 4: device_id}`.
-3. Send `{service_type=6, op=FILE_GET(3), 3: {1: timestamp}}` with byte 3 = `55`.
+| id | service | notes |
+|----|---------|-------|
+| 3  | BACK | requests from the device; sub 5 = AGPS ephemeris, 6 = time, 2 = weather |
+| 4  | firmware | |
+| 6  | cycling data | activities |
+| 7  | route plan | |
+| 11 | factory | |
+| 12 | config | |
+| 13 | device status | cycling status push |
+| 21 | file operation | uploads |
+
+## Activities (service 6, channel "third") – verified
+
+1. Send `cycling_data_msg{1: 6, 2: LIST_GET(1)}` with byte 3 = `55`.
+2. Reply op `LIST_SEND(2)`: repeated field 3 `{1: timestamp (FIT epoch), 2: size}`
+   (spread over several notifications). It is followed by a result packet
+   `02 06 FF FF 04 … 01` that can be ignored.
+3. Send `{1: 6, 2: FILE_GET(3), 3: {1: timestamp}}` with byte 3 = `55`.
 4. Reply starts with a header with byte 3 = `55`, op `FILE_SEND(4)`, then:
    `uint32 BE pb_len`, `file_download{1: file_size, 8: crc32}`, raw FIT bytes.
    All following notifications on "third" belong to the stream until
    `24 + pb_len + file_size` bytes are received.
 
-Result: a standard FIT activity file (valid header/file CRC).
+FIT epoch = Unix time − 631065600. The result is a standard FIT activity
+file with valid header and file CRC.
 
-## Routes (service 7, channel "fourth")
+## Routes (service 7, channel "fourth") – verified
 
 - Count: op `LIST_NUM_GET(7)` → reply field 12 `{1: file_num, 2: page_size}` (page size 10).
-- List: op `LIST_GET(1)` with field 12 `{3: start_index, 4: end_index}` → op `LIST_SEND(2)`,
-  repeated field 5 `{1: id, 2: file_type (1 = cnx), 3: name, 7: status}`.
-- Delete: op `FILE_DEL(3)` with field 5 = the route info → result packet.
+- List (page by page): op `LIST_GET(1)` with field 12 `{3: start_index, 4: end_index}`
+  → op `LIST_SEND(2)`, repeated field 5 `{1: id, 2: file_type (1 = cnx), 3: name, 7: status}`.
+- Delete: op `FILE_DEL(3)` with field 5 = the route info as listed → result packet,
+  byte 7 = 0 on success.
 
-### Upload (service 21 file operation, op ADD 3, channel "fourth")
+### Upload (service 21 file operation, op ADD 3, channel "fourth") – verified
 
 ```
-header (byte 3 = AA, length/CRC fields 0)
+header (byte 3 = AA, length and CRC fields 0)
 uint32 BE pb_len
 general_file_operation{1: 21, 2: 3, 3: 2 (route plan), 4: file_size, 5: random id,
                        6: name, 7: "cnx", 11: {1: distance_m*100, 2: ascent_m*100}}
 file bytes
 ```
 
-sent in 244-byte chunks; result packet `02 15 … 03`, byte 7 = 0 on success.
+Sent in 244-byte chunks; result packet `02 15 … 03`, byte 7 = 0 on success.
 
 **The BSC300T rejects raw GPX (result 1). Routes must be CNX.**
 
-### CNX format
+### CNX format – verified (without elevation)
 
-XML (see `poc/cnx.py`, port of the vendor's `CnxUtil`):
+XML (see `poc/cnx.py` and `Cnx.kt`, modelled on the vendor app's converter):
 
 ```xml
 <Route><Id>0</Id><Distance>10.3</Distance><Ascent>0</Ascent><Descent>0</Descent>
@@ -90,9 +115,45 @@ XML (see `poc/cnx.py`, port of the vendor's `CnxUtil`):
 `Tracks`: first point absolute (7 decimals, truncated); second point the first
 difference, every further point the second difference
 `p[i] − 2·p[i−1] + p[i−2]` of lat/lon in 1e-7°; third value is the elevation
-difference in whole metres. Distance in km.
+difference in whole metres (Freewheel sends 0). Distance in km.
+
+In practice: Freewheel simplifies tracks with Ramer–Douglas–Peucker (2 m
+tolerance) before encoding, e.g. 369 → 230 points; navigation on the device
+works with that. The device's maximum point count is unknown.
+
+## Requests from the device (channel "second")
+
+The device sends requests with kind `03` and an empty payload, e.g.
+`03 03 06 FF 01 FF FF 00 FF … C2` (BACK, sub 6 = time, op 1).
+Answers go to channel **"fourth"**.
+
+### Time – verified
+
+While connected the device asks for the time every ~5 s. Answer:
+
+```
+Frame.build(service 3, sub 6, op 2,
+            back_msg{1: 3, 2: 6, 3: 2, 9: {1: unix_seconds, 2: utc_offset_seconds, 3: unix_milliseconds}})
+```
+
+The device acknowledges with a result packet `02 03 06 FF 02 … 00` on "fourth",
+sets its clock and stops asking.
+
+### AGPS ephemeris – not implemented
+
+`03 03 05 FF 01 …` (BACK, sub 5). Left unanswered, the device repeats it
+roughly every 90 s; this does no harm.
+
+### Cycling status push – derived, not yet observed
+
+Kind `03`, service 13 (device status); byte 7 holds the cycling status:
+`0` free/idle, `1` riding, `2` paused. A change from riding/paused to idle
+means a ride was finished and saved; Freewheel then lists and downloads new
+activities (with retries, as the FIT file may not be written yet). The
+vendor app uses the same transition to start its ride sync.
 
 ## Open points
 
-- Device sends "time" requests (`03 03 06 …`) on "second"; answer format not yet implemented.
-- CNX with elevation and turn-by-turn `<Navs>` not yet tested.
+- Confirm the cycling status push during a real ride.
+- CNX with elevation and turn-by-turn `<Navs>` not tested.
+- AGPS, weather, firmware update and device settings are not implemented.
