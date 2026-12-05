@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.IntentSender
 import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import java.util.regex.Pattern
 
 /**
@@ -77,6 +78,7 @@ object Presence {
 
 /** Bound by the system when the associated bike computer appears or disappears. */
 class PresenceService : CompanionDeviceService() {
+    @RequiresApi(36) // only called on Android 16+; older versions use onDeviceAppeared
     override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
         Log.i("Freewheel", "presence event ${event.event}")
         if (event.event == DevicePresenceEvent.EVENT_BLE_APPEARED) SyncService.start(this)

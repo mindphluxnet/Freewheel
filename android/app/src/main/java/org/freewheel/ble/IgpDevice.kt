@@ -10,6 +10,7 @@ import kotlinx.coroutines.withTimeout
 import no.nordicsemi.android.ble.ktx.state.ConnectionState
 import no.nordicsemi.android.ble.ktx.stateAsFlow
 import no.nordicsemi.android.ble.ktx.suspend
+import org.freewheel.R
 import org.freewheel.protocol.Channel
 import org.freewheel.protocol.CyclingOp
 import org.freewheel.protocol.DeviceActivity
@@ -25,7 +26,7 @@ import kotlin.random.Random
 class DeviceException(message: String) : Exception(message)
 
 /** High-level operations on an iGPSPORT bike computer. One operation at a time. */
-class IgpDevice(context: Context) {
+class IgpDevice(private val context: Context) {
     private val ble = IgpBleManager(context)
     private val lock = Mutex()
 
@@ -91,14 +92,14 @@ class IgpDevice(context: Context) {
         val fileId = Random.nextInt(1, Int.MAX_VALUE)
         ble.send(Channel.FOURTH, Messages.routeUpload(name, cnx, fileId, distanceM, ascentM), onProgress)
         val result = awaitResult(Svc.FILE_OPERATION, OP_ADD, 60_000)
-        if (result != 0) throw DeviceException("Gerät hat die Route abgelehnt (Code $result)")
+        if (result != 0) throw DeviceException(context.getString(R.string.err_route_rejected, result))
     }
 
     suspend fun deleteRoute(r: DeviceRoute) = lock.withLock {
         drain()
         ble.send(Channel.FOURTH, Messages.routeDeleteRequest(r))
         val result = awaitResult(Svc.ROUTE_PLAN, RouteOp.FILE_DEL, 15_000)
-        if (result != 0) throw DeviceException("Löschen fehlgeschlagen (Code $result)")
+        if (result != 0) throw DeviceException(context.getString(R.string.err_delete_failed, result))
     }
 
     private fun drain() {

@@ -7,6 +7,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import org.freewheel.R
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -17,9 +18,9 @@ class DeviceScanner(private val context: Context) {
     @SuppressLint("MissingPermission")
     suspend fun find(preferredAddress: String?, timeoutMs: Long = 15_000): BluetoothDevice? {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-            ?: throw DeviceException("Kein Bluetooth verfügbar")
-        if (!adapter.isEnabled) throw DeviceException("Bluetooth ist ausgeschaltet")
-        val scanner = adapter.bluetoothLeScanner ?: throw DeviceException("BLE-Scanner nicht verfügbar")
+            ?: throw DeviceException(context.getString(R.string.err_no_bluetooth))
+        if (!adapter.isEnabled) throw DeviceException(context.getString(R.string.err_bt_off))
+        val scanner = adapter.bluetoothLeScanner ?: throw DeviceException(context.getString(R.string.err_no_scanner))
 
         return withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { cont ->

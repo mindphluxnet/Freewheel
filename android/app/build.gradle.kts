@@ -52,6 +52,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // per-app language picker in Android settings (English default, German)
+    androidResources { generateLocaleConfig = true }
+
     buildFeatures {
         compose = true
         buildConfig = true

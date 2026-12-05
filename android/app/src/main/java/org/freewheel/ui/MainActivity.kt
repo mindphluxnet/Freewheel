@@ -16,6 +16,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.IntentCompat
 import org.freewheel.FreewheelApp
+import org.freewheel.R
 import org.freewheel.sync.Presence
 import org.freewheel.sync.SyncEngine
 import org.freewheel.upload.StravaClient
@@ -30,7 +31,7 @@ class MainActivity : ComponentActivity() {
 
     /** Result of the system companion pairing dialog; success arrives via the association callback. */
     private val pairing = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        if (res.resultCode != RESULT_OK) engine.showMessage("Kopplung abgebrochen")
+        if (res.resultCode != RESULT_OK) engine.showMessage(getString(R.string.pairing_cancelled))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,9 +74,9 @@ class MainActivity : ComponentActivity() {
                     address = info.deviceMacAddress?.toString()?.uppercase(),
                     name = info.displayName?.toString(),
                 )
-                engine.showMessage("Automatische Synchronisation ist aktiv")
+                engine.showMessage(getString(R.string.auto_sync_active))
             },
-            onFailure = { engine.showMessage("Kopplung fehlgeschlagen: ${it ?: "unbekannter Fehler"}") },
+            onFailure = { engine.showMessage(getString(R.string.pairing_failed, it ?: getString(R.string.unknown_error))) },
         )
     }
 

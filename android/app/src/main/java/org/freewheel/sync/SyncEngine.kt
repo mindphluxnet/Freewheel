@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.nordicsemi.android.ble.ktx.state.ConnectionState
+import org.freewheel.R
 import org.freewheel.ble.DeviceScanner
 import org.freewheel.ble.IgpDevice
 import org.freewheel.data.ActivityStore
@@ -37,7 +39,7 @@ import org.freewheel.upload.UploadTarget
 data class PendingRoute(val name: String, val track: Track, val distanceM: Double, val ascentM: Double)
 
 data class UiState(
-    val connection: String = "Nicht verbunden",
+    @StringRes val connection: Int = R.string.conn_disconnected,
     val connected: Boolean = false,
     val deviceName: String? = null,
     val busy: String? = null,
@@ -61,7 +63,7 @@ class SyncEngine(private val context: Context) {
     private val store = ActivityStore(context)
     private val scanner = DeviceScanner(context)
     private val device = IgpDevice(context)
-    val strava = StravaClient(settings)
+    val strava = StravaClient(context, settings)
     private val targets: List<UploadTarget> = listOf(strava)
     private val notifier = Notifier(context)
 
@@ -84,11 +86,11 @@ class SyncEngine(private val context: Context) {
         scope.launch {
             device.state.collect { s ->
                 val (text, connected) = when (s) {
-                    is ConnectionState.Connecting -> "Verbinde …" to false
-                    is ConnectionState.Initializing -> "Initialisiere …" to false
-                    is ConnectionState.Ready -> "Verbunden" to true
-                    is ConnectionState.Disconnecting -> "Trenne …" to false
-                    is ConnectionState.Disconnected -> "Nicht verbunden" to false
+                    is ConnectionState.Connecting -> R.string.conn_connecting to false
+                    is ConnectionState.Initializing -> R.string.conn_initializing to false
+                    is ConnectionState.Ready -> R.string.conn_connected to true
+                    is ConnectionState.Disconnecting -> R.string.conn_disconnecting to false
+                    is ConnectionState.Disconnected -> R.string.conn_disconnected to false
                 }
                 _state.update { it.copy(connection = text, connected = connected) }
             }
@@ -97,6 +99,8 @@ class SyncEngine(private val context: Context) {
     }
 
     val connectionState get() = device.state
+
+    private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
     fun showMessage(m: String) = message(m)
@@ -130,10 +134,10 @@ class SyncEngine(private val context: Context) {
     @SuppressLint("MissingPermission")
     private suspend fun ensureConnected() {
         if (device.isReady) return
-        _state.update { it.copy(busy = "Suche Radcomputer …") }
+        _state.update { it.copy(busy = str(R.string.busy_searching)) }
         val found = scanner.find(settings.deviceAddress)
-            ?: throw IllegalStateException("Kein Radcomputer gefunden. Ist er eingeschaltet und nicht mit einer anderen App verbunden?")
-        _state.update { it.copy(busy = "Verbinde …") }
+            ?: throw IllegalStateException(str(R.string.err_not_found))
+        _state.update { it.copy(busy = str(R.string.conn_connecting)) }
         device.connect(found)
         settings.deviceAddress = found.address
         settings.deviceName = found.name ?: settings.deviceName
@@ -143,18 +147,18 @@ class SyncEngine(private val context: Context) {
     fun disconnect() = scope.launch { runCatching { device.disconnect() } }
 
     // --- rides --------------------------------------------------------------------
-    fun sync() = run("Synchronisiere …") {
+    fun sync() = run(str(R.string.busy_syncing)) {
         val n = syncRides()
-        message(if (n == 0) "Keine neuen Fahrten" else "$n neue Fahrt(en) importiert")
+        message(if (n == 0) str(R.string.msg_no_new_rides) else context.resources.getQuantityString(R.plurals.msg_new_rides, n, n))
     }
 
     /** Background sync (from [SyncService]); returns false if it failed. */
-    suspend fun backgroundSync(): Boolean = locked("Synchronisiere …") { syncRides() }
+    suspend fun backgroundSync(): Boolean = locked(str(R.string.busy_syncing)) { syncRides() }
 
     /** Connects, imports new rides, uploads them. Returns the number of new rides. */
     private suspend fun syncRides(): Int {
         ensureConnected()
-        _state.update { it.copy(busy = "Lese Fahrtenliste …") }
+        _state.update { it.copy(busy = str(R.string.busy_reading_rides)) }
         val list = device.listActivities()
         list.forEach { store.registerSeen(it.fitTimestamp, it.unixSeconds, it.size) }
         if (settings.autoImportAfter == 0L) {
@@ -162,24 +166,24 @@ class SyncEngine(private val context: Context) {
             settings.autoImportAfter = System.currentTimeMillis() / 1000 - 14 * 86400
         }
         val todo = list.filter { store.get(it.fitTimestamp)?.downloaded != true && it.unixSeconds >= settings.autoImportAfter }
-        todo.forEachIndexed { i, a -> download(a, "Fahrt ${i + 1}/${todo.size}") }
+        todo.forEachIndexed { i, a -> download(a, str(R.string.busy_downloading_n, i + 1, todo.size)) }
         _state.update { it.copy(rides = store.all()) }
         if (settings.autoUpload) uploadPending(onlyAfter = settings.autoImportAfter)
         return todo.size
     }
 
     private suspend fun download(a: DeviceActivity, label: String) {
-        val data = device.downloadActivity(a) { d, t -> progress("Lade $label …", d, t) }
+        val data = device.downloadActivity(a) { d, t -> progress(label, d, t) }
         store.saveFit(a.fitTimestamp, a.unixSeconds, data)
         _state.update { it.copy(rides = store.all()) }
     }
 
-    fun downloadRide(r: Ride) = run("Lade Fahrt …") {
+    fun downloadRide(r: Ride) = run(str(R.string.busy_downloading)) {
         ensureConnected()
-        download(DeviceActivity(r.fitTimestamp, r.size), "Fahrt")
+        download(DeviceActivity(r.fitTimestamp, r.size), str(R.string.busy_downloading))
     }
 
-    fun uploadRide(r: Ride) = run("Lade hoch …") {
+    fun uploadRide(r: Ride) = run(str(R.string.busy_uploading)) {
         targets.filter { it.isConfigured() }.forEach { uploadOne(it, r) }
     }
 
@@ -187,7 +191,7 @@ class SyncEngine(private val context: Context) {
         for (t in targets.filter { it.isConfigured() }) {
             val pending = store.all().filter { it.downloaded && it.unixStart >= onlyAfter && it.uploads[t.id] == null }
             pending.forEachIndexed { i, r ->
-                _state.update { it.copy(busy = "Lade zu ${t.label} hoch (${i + 1}/${pending.size}) …", progress = null) }
+                _state.update { it.copy(busy = str(R.string.busy_uploading_to, t.label, i + 1, pending.size), progress = null) }
                 uploadOne(t, r)
             }
         }
@@ -201,7 +205,7 @@ class SyncEngine(private val context: Context) {
         }
         val st = when (res) {
             is UploadResult.Success -> UploadState(UploadState.Status.DONE, res.remoteId)
-            is UploadResult.Duplicate -> UploadState(UploadState.Status.DUPLICATE, res.remoteId, "bereits vorhanden")
+            is UploadResult.Duplicate -> UploadState(UploadState.Status.DUPLICATE, res.remoteId, str(R.string.upload_duplicate))
             is UploadResult.Failure -> UploadState(UploadState.Status.FAILED, null, res.message)
         }
         store.setUpload(r.fitTimestamp, t.id, st)
@@ -223,7 +227,7 @@ class SyncEngine(private val context: Context) {
                     for (attempt in 1..4) {
                         delay(10_000L * attempt)
                         var found = 0
-                        locked("Neue Fahrt wird übertragen …") { found = syncRides() }
+                        locked(str(R.string.busy_new_ride)) { found = syncRides() }
                         if (found > 0) break
                     }
                 }
@@ -233,12 +237,12 @@ class SyncEngine(private val context: Context) {
     }
 
     // --- device routes --------------------------------------------------------------
-    fun loadDeviceRoutes() = run("Lese Routen …") {
+    fun loadDeviceRoutes() = run(str(R.string.busy_reading_routes)) {
         ensureConnected()
         _state.update { it.copy(deviceRoutes = device.listRoutes()) }
     }
 
-    fun deleteRoute(r: DeviceRoute) = run("Lösche Route …") {
+    fun deleteRoute(r: DeviceRoute) = run(str(R.string.busy_deleting_route)) {
         ensureConnected()
         device.deleteRoute(r)
         _state.update { it.copy(deviceRoutes = device.listRoutes()) }
@@ -249,10 +253,10 @@ class SyncEngine(private val context: Context) {
         try {
             val track = context.contentResolver.openInputStream(uri)!!.use { Gpx.parse(it) }
             val (dist, asc) = track.stats()
-            val fallback = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Route"
+            val fallback = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: str(R.string.route_fallback_name)
             _state.update { it.copy(pendingRoute = PendingRoute(track.name ?: fallback, track, dist, asc)) }
         } catch (e: Exception) {
-            message("GPX konnte nicht gelesen werden: ${e.message}")
+            message(str(R.string.err_gpx, e.message ?: e.javaClass.simpleName))
         }
     }
 
@@ -261,7 +265,7 @@ class SyncEngine(private val context: Context) {
     fun sendPendingRoute(name: String) {
         val p = _state.value.pendingRoute ?: return
         _state.update { it.copy(pendingRoute = null) }
-        run("Sende Route …") { sendTrack(name, p.track) }
+        run(str(R.string.busy_sending_route)) { sendTrack(name, p.track) }
     }
 
     private suspend fun sendTrack(name: String, track: Track) {
@@ -269,9 +273,9 @@ class SyncEngine(private val context: Context) {
         val simple = track.simplified(2.0)
         val (dist, asc) = track.stats()
         Log.i(TAG, "route '$name': ${track.points.size} -> ${simple.points.size} points")
-        device.uploadRoute(name.take(60), Cnx.encode(simple), dist, asc) { d, t -> progress("Sende Route …", d, t) }
+        device.uploadRoute(name.take(60), Cnx.encode(simple), dist, asc) { d, t -> progress(str(R.string.busy_sending_route), d, t) }
         _state.update { it.copy(deviceRoutes = device.listRoutes()) }
-        message("Route „$name“ ist auf dem Gerät")
+        message(str(R.string.msg_route_sent, name))
     }
 
     // --- Strava ---------------------------------------------------------------------
@@ -283,13 +287,13 @@ class SyncEngine(private val context: Context) {
     fun handleStravaRedirect(uri: Uri) {
         val code = uri.getQueryParameter("code")
         if (code == null) {
-            message("Strava-Anmeldung abgebrochen${uri.getQueryParameter("error")?.let { " ($it)" } ?: ""}")
+            message(str(R.string.msg_strava_cancelled) + (uri.getQueryParameter("error")?.let { " ($it)" } ?: ""))
             return
         }
-        run("Verbinde mit Strava …") {
+        run(str(R.string.busy_strava_connecting)) {
             strava.finishAuthorization(code)
             _state.update { it.copy(stravaConnected = true, stravaAthlete = settings.stravaAthleteName) }
-            message("Mit Strava verbunden")
+            message(str(R.string.msg_strava_connected))
         }
     }
 
@@ -298,11 +302,11 @@ class SyncEngine(private val context: Context) {
         _state.update { it.copy(stravaConnected = false, stravaAthlete = null, stravaRoutes = null) }
     }
 
-    fun loadStravaRoutes() = run("Lade Strava-Routen …") {
+    fun loadStravaRoutes() = run(str(R.string.busy_strava_routes)) {
         _state.update { it.copy(stravaRoutes = strava.listRoutes()) }
     }
 
-    fun sendStravaRoute(r: RemoteRoute) = run("Lade Route von Strava …") {
+    fun sendStravaRoute(r: RemoteRoute) = run(str(R.string.busy_strava_route)) {
         sendTrack(r.name, Gpx.parse(strava.downloadGpx(r).inputStream()))
     }
 

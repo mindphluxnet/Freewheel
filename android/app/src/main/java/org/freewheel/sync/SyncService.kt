@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import no.nordicsemi.android.ble.ktx.state.ConnectionState
 import org.freewheel.FreewheelApp
+import org.freewheel.R
 
 /**
  * Foreground service started when the bike computer appears: syncs new rides,
@@ -33,7 +34,7 @@ class SyncService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(
-            Notifier.ID_SERVICE, notifier.service("Verbinde mit dem Radcomputer …"),
+            Notifier.ID_SERVICE, notifier.service(getString(R.string.svc_connecting)),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
         if (running) return START_NOT_STICKY
@@ -45,7 +46,7 @@ class SyncService : Service() {
                 stopSelf()
                 return@launch
             }
-            notifier.updateService("Verbunden mit ${engine.settings.deviceName ?: "Radcomputer"}")
+            notifier.updateService(getString(R.string.svc_connected, engine.settings.deviceName ?: getString(R.string.bike_computer)))
             engine.connectionState.first { it is ConnectionState.Disconnected }
             Log.i(TAG, "device disconnected, stopping")
             stopSelf()

@@ -23,10 +23,10 @@ class Notifier(private val ctx: Context) {
 
     init {
         nm.createNotificationChannel(
-            NotificationChannel(CH_SERVICE, "Verbindung zum Radcomputer", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CH_SERVICE, ctx.getString(R.string.ch_service), NotificationManager.IMPORTANCE_LOW)
         )
         nm.createNotificationChannel(
-            NotificationChannel(CH_UPLOADS, "Hochgeladene Fahrten", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CH_UPLOADS, ctx.getString(R.string.ch_uploads), NotificationManager.IMPORTANCE_DEFAULT)
         )
     }
 
@@ -36,7 +36,7 @@ class Notifier(private val ctx: Context) {
 
     fun service(text: String): Notification = Notification.Builder(ctx, CH_SERVICE)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle("Freewheel")
+        .setContentTitle(ctx.getString(R.string.app_name))
         .setContentText(text)
         .setContentIntent(openApp())
         .setOngoing(true)
@@ -49,16 +49,16 @@ class Notifier(private val ctx: Context) {
     fun uploadResult(target: UploadTarget, ride: Ride, state: UploadState) {
         if (!allowed() || state.status == UploadState.Status.DUPLICATE) return
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ride.unixStart * 1000))
-        val dist = ride.distanceM?.let { String.format(Locale.GERMANY, " · %.1f km", it / 1000) } ?: ""
+        val dist = ride.distanceM?.let { String.format(Locale.getDefault(), " · %.1f km", it / 1000) } ?: ""
         val (title, intent) = when (state.status) {
             UploadState.Status.DONE -> {
                 val url = state.remoteId?.let { target.activityUrl(it) }
                 val i = url?.let {
                     PendingIntent.getActivity(ctx, ride.fitTimestamp.toInt(), Intent(Intent.ACTION_VIEW, it.toUri()), PendingIntent.FLAG_IMMUTABLE)
                 } ?: openApp()
-                "Fahrt zu ${target.label} hochgeladen" to i
+                ctx.getString(R.string.notif_uploaded, target.label) to i
             }
-            else -> "Upload zu ${target.label} fehlgeschlagen" to openApp()
+            else -> ctx.getString(R.string.notif_upload_failed, target.label) to openApp()
         }
         nm.notify(
             ride.fitTimestamp.toInt(),

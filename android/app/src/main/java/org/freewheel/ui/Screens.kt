@@ -53,11 +53,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import org.freewheel.R
 import org.freewheel.data.Ride
 import org.freewheel.data.UploadState
 import org.freewheel.protocol.DeviceRoute
@@ -67,7 +71,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Tab(val label: String) { RIDES("Fahrten"), ROUTES("Routen"), SETTINGS("Einstellungen") }
+private enum class Tab(@StringRes val label: Int) { RIDES(R.string.tab_rides), ROUTES(R.string.tab_routes), SETTINGS(R.string.tab_settings) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,16 +89,16 @@ fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAuto
             TopAppBar(
                 title = {
                     Column {
-                        Text("Freewheel")
+                        Text(stringResource(R.string.app_name))
                         Text(
-                            "${s.deviceName ?: "Radcomputer"} · ${s.connection}",
+                            "${s.deviceName ?: stringResource(R.string.bike_computer)} · ${stringResource(s.connection)}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 },
                 actions = {
                     IconButton(onClick = vm::sync, enabled = s.busy == null) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Synchronisieren")
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.action_sync))
                     }
                 },
             )
@@ -114,7 +118,7 @@ fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAuto
                                 }, contentDescription = null,
                             )
                         },
-                        label = { Text(t.label) },
+                        label = { Text(stringResource(t.label)) },
                     )
                 }
             }
@@ -143,16 +147,16 @@ fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAuto
         var name by remember(p) { mutableStateOf(p.name) }
         AlertDialog(
             onDismissRequest = vm::cancelPendingRoute,
-            title = { Text("Route aufs Gerät senden?") },
+            title = { Text(stringResource(R.string.route_send_title)) },
             text = {
                 Column {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.route_name)) }, singleLine = true)
                     Spacer(Modifier.height(8.dp))
-                    Text("${km(p.distanceM)} · ${p.ascentM.toInt()} Hm · ${p.track.points.size} Punkte")
+                    Text("${km(p.distanceM)} · ${ascent(p.ascentM)} · ${pluralStringResource(R.plurals.route_points, p.track.points.size, p.track.points.size)}")
                 }
             },
-            confirmButton = { Button(onClick = { vm.sendPendingRoute(name) }, enabled = name.isNotBlank()) { Text("Senden") } },
-            dismissButton = { TextButton(onClick = vm::cancelPendingRoute) { Text("Abbrechen") } },
+            confirmButton = { Button(onClick = { vm.sendPendingRoute(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.send)) } },
+            dismissButton = { TextButton(onClick = vm::cancelPendingRoute) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -160,7 +164,7 @@ fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAuto
 @Composable
 private fun RidesScreen(s: UiState, vm: SyncEngine) {
     if (s.rides.isEmpty()) {
-        Empty("Noch keine Fahrten. Tippe oben auf ⟳, um den Radcomputer zu synchronisieren.")
+        Empty(stringResource(R.string.rides_empty))
         return
     }
     val ctx = LocalContext.current
@@ -173,14 +177,14 @@ private fun RidesScreen(s: UiState, vm: SyncEngine) {
                 Column(Modifier.weight(1f)) {
                     Text(date(r.unixStart), fontWeight = FontWeight.Medium)
                     Text(
-                        if (r.downloaded) listOfNotNull(r.distanceM?.let(::km), r.elapsedS?.let(::duration), r.ascentM?.let { "$it Hm" }).joinToString(" · ")
-                        else "nur auf dem Gerät · ${r.size / 1024} KB",
+                        if (r.downloaded) listOfNotNull(r.distanceM?.let(::km), r.elapsedS?.let(::duration), r.ascentM?.let { ascent(it.toDouble()) }).joinToString(" · ")
+                        else stringResource(R.string.ride_only_on_device, r.size / 1024),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 val strava = r.uploads["strava"]
                 when {
-                    !r.downloaded -> OutlinedButton(onClick = { vm.downloadRide(r) }, enabled = s.busy == null) { Text("Laden") }
+                    !r.downloaded -> OutlinedButton(onClick = { vm.downloadRide(r) }, enabled = s.busy == null) { Text(stringResource(R.string.ride_download)) }
                     strava?.status == UploadState.Status.DONE || strava?.status == UploadState.Status.DUPLICATE -> {
                         TextButton(onClick = {
                             strava.remoteId?.let { id ->
@@ -197,7 +201,7 @@ private fun RidesScreen(s: UiState, vm: SyncEngine) {
                             Icon(Icons.Filled.Warning, contentDescription = strava.message)
                             Spacer(Modifier.width(4.dp))
                         }
-                        Text("Hochladen")
+                        Text(stringResource(R.string.upload))
                     }
                 }
             }
@@ -206,7 +210,7 @@ private fun RidesScreen(s: UiState, vm: SyncEngine) {
     }
 }
 
-private enum class RouteTab(val label: String) { DEVICE("Auf dem Gerät"), STRAVA("Strava") }
+private enum class RouteTab(@StringRes val label: Int) { DEVICE(R.string.routes_on_device), STRAVA(R.string.strava) }
 
 @Composable
 private fun RoutesScreen(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
@@ -231,7 +235,7 @@ private fun RoutesScreen(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
                 Tab(
                     selected = tab == t,
                     onClick = { tab = t },
-                    text = { Text(if (count != null) "${t.label} ($count)" else t.label) },
+                    text = { Text(stringResource(t.label) + if (count != null) " ($count)" else "") },
                 )
             }
         }
@@ -248,20 +252,20 @@ private fun DeviceRoutes(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onPickGpx, enabled = idle) { Text("GPX-Datei senden …") }
+                OutlinedButton(onClick = onPickGpx, enabled = idle) { Text(stringResource(R.string.send_gpx)) }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = vm::loadDeviceRoutes, enabled = idle) { Text("Aktualisieren") }
+                TextButton(onClick = vm::loadDeviceRoutes, enabled = idle) { Text(stringResource(R.string.refresh)) }
             }
             Text(
-                "Tipp: Routen aus Komoot & Co. als GPX exportieren und mit „Teilen → Freewheel“ senden.",
+                stringResource(R.string.routes_tip),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
         val dev = s.deviceRoutes
         when {
-            dev == null -> item { Hint("Noch nicht geladen.") }
-            dev.isEmpty() -> item { Hint("Keine Routen auf dem Gerät.") }
+            dev == null -> item { Hint(stringResource(R.string.not_loaded)) }
+            dev.isEmpty() -> item { Hint(stringResource(R.string.routes_device_empty)) }
             else -> items(dev, key = { "dev-${it.id}" }) { r -> DeviceRouteRow(r, idle) { vm.deleteRoute(r) } }
         }
     }
@@ -271,7 +275,7 @@ private fun DeviceRoutes(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
 private fun StravaRoutes(s: UiState, vm: SyncEngine) {
     val idle = s.busy == null
     if (!s.stravaConnected) {
-        Hint("Mit Strava verbinden (Einstellungen), um deine Strava-Routen hier zu sehen.")
+        Hint(stringResource(R.string.strava_routes_login))
         return
     }
     // the device truncates long names, so compare by prefix
@@ -281,14 +285,14 @@ private fun StravaRoutes(s: UiState, vm: SyncEngine) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Deine Strava-Routen", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = vm::loadStravaRoutes, enabled = idle) { Text("Aktualisieren") }
+                Text(stringResource(R.string.strava_routes_header), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = vm::loadStravaRoutes, enabled = idle) { Text(stringResource(R.string.refresh)) }
             }
         }
         val routes = s.stravaRoutes
         when {
-            routes == null -> item { Hint("Noch nicht geladen.") }
-            routes.isEmpty() -> item { Hint("Keine Routen in Strava gefunden.") }
+            routes == null -> item { Hint(stringResource(R.string.not_loaded)) }
+            routes.isEmpty() -> item { Hint(stringResource(R.string.strava_routes_empty)) }
             else -> items(routes, key = { "strava-${it.id}" }) { r ->
                 val present = isOnDevice(r.name)
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -303,13 +307,13 @@ private fun StravaRoutes(s: UiState, vm: SyncEngine) {
                                 Spacer(Modifier.width(4.dp))
                             }
                             Text(
-                                "${km(r.distanceM)} · ${r.ascentM.toInt()} Hm" + if (present) " · auf dem Gerät" else "",
+                                listOfNotNull(km(r.distanceM), ascent(r.ascentM), stringResource(R.string.on_device).takeIf { present }).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
                     OutlinedButton(onClick = { vm.sendStravaRoute(r) }, enabled = idle) {
-                        Text(if (present) "Erneut" else "Aufs Gerät")
+                        Text(stringResource(if (present) R.string.send_again else R.string.send_to_device))
                     }
                 }
                 HorizontalDivider()
@@ -323,14 +327,14 @@ private fun DeviceRouteRow(r: DeviceRoute, enabled: Boolean, onDelete: () -> Uni
     var confirm by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(r.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        IconButton(onClick = { confirm = true }, enabled = enabled) { Icon(Icons.Filled.Delete, contentDescription = "Löschen") }
+        IconButton(onClick = { confirm = true }, enabled = enabled) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete)) }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Route löschen?") },
-        text = { Text("„${r.name}“ wird vom Radcomputer entfernt.") },
-        confirmButton = { Button(onClick = { confirm = false; onDelete() }) { Text("Löschen") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } },
+        title = { Text(stringResource(R.string.route_delete_title)) },
+        text = { Text(stringResource(R.string.route_delete_text, r.name)) },
+        confirmButton = { Button(onClick = { confirm = false; onDelete() }) { Text(stringResource(R.string.delete)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -342,37 +346,37 @@ private fun SettingsScreen(s: UiState, vm: SyncEngine, onStravaLogin: () -> Unit
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Radcomputer", style = MaterialTheme.typography.titleMedium)
-                Text("${s.deviceName ?: "noch keiner"} · ${s.connection}")
+                Text(stringResource(R.string.bike_computer), style = MaterialTheme.typography.titleMedium)
+                Text("${s.deviceName ?: stringResource(R.string.device_none)} · ${stringResource(s.connection)}")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Automatisch synchronisieren")
+                        Text(stringResource(R.string.auto_sync))
                         Text(
-                            "Sobald der Radcomputer in der Nähe ist und nach jeder Fahrt",
+                            stringResource(R.string.auto_sync_desc),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     Switch(checked = s.autoSync, onCheckedChange = onAutoSync)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (s.connected) OutlinedButton(onClick = { vm.disconnect() }) { Text("Trennen") }
-                    if (s.deviceName != null) TextButton(onClick = vm::forgetDevice) { Text("Gerät vergessen") }
+                    if (s.connected) OutlinedButton(onClick = { vm.disconnect() }) { Text(stringResource(R.string.disconnect)) }
+                    if (s.deviceName != null) TextButton(onClick = vm::forgetDevice) { Text(stringResource(R.string.forget_device)) }
                 }
             }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Strava", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.strava), style = MaterialTheme.typography.titleMedium)
                 if (s.stravaConnected) {
-                    Text("Verbunden als ${s.stravaAthlete ?: "?"}")
+                    Text(stringResource(R.string.strava_connected_as, s.stravaAthlete ?: "?"))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Neue Fahrten automatisch hochladen", Modifier.weight(1f))
+                        Text(stringResource(R.string.auto_upload), Modifier.weight(1f))
                         Switch(checked = autoUpload, onCheckedChange = { autoUpload = it; vm.settings.autoUpload = it })
                     }
-                    OutlinedButton(onClick = vm::disconnectStrava) { Text("Abmelden") }
+                    OutlinedButton(onClick = vm::disconnectStrava) { Text(stringResource(R.string.strava_logout)) }
                 } else {
                     Text(
-                        "Eigene API-Anwendung unter strava.com/settings/api anlegen (Callback-Domain: localhost) und die Daten hier eintragen.",
+                        stringResource(R.string.strava_setup_hint),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(clientId, { clientId = it }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -380,7 +384,7 @@ private fun SettingsScreen(s: UiState, vm: SyncEngine, onStravaLogin: () -> Unit
                     Button(
                         onClick = { vm.saveStravaCredentials(clientId, secret); onStravaLogin() },
                         enabled = clientId.isNotBlank() && secret.isNotBlank(),
-                    ) { Text("Mit Strava verbinden") }
+                    ) { Text(stringResource(R.string.strava_connect)) }
                 }
             }
         }
@@ -395,7 +399,10 @@ private fun Hint(text: String) =
 private fun Empty(text: String) =
     Text(text, Modifier.fillMaxWidth().padding(32.dp), style = MaterialTheme.typography.bodyMedium)
 
-private fun km(m: Double) = String.format(Locale.GERMANY, "%.1f km", m / 1000)
+private fun km(m: Double) = String.format(Locale.getDefault(), "%.1f km", m / 1000)
+
+@Composable
+private fun ascent(m: Double) = stringResource(R.string.ascent, m.toInt())
 private fun duration(s: Double): String {
     val min = (s / 60).toInt()
     return if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"

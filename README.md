@@ -37,6 +37,15 @@ app's settings. Optionally put them into a git-ignored `strava.json`
 (`{"client_id": "…", "client_secret": "…"}`) in the repository root to have them
 prefilled in debug builds.
 
+## Translations
+
+The app is available in English (default) and German and follows the system
+language; on Android 13+ it can also be set per app under *Settings → Apps →
+Freewheel → Language*. To add a language, copy
+`android/app/src/main/res/values/strings.xml` to `values-<code>/strings.xml`
+(e.g. `values-fr`), translate the texts and leave out entries marked
+`translatable="false"`. The language picker updates itself at build time.
+
 ## Repository layout
 
 | path | content |

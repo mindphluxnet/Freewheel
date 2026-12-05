@@ -1,5 +1,6 @@
 package org.freewheel.upload
 
+import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -12,6 +13,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Response
+import org.freewheel.R
 import org.freewheel.data.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,7 +26,7 @@ class StravaException(message: String) : IOException(message)
  * Strava API v3 with the user's own API application (client id/secret).
  * OAuth via the mobile authorize page and a freewheel://localhost redirect.
  */
-class StravaClient(private val settings: Settings) : UploadTarget, RouteSource {
+class StravaClient(private val context: Context, private val settings: Settings) : UploadTarget, RouteSource {
     private val http = OkHttpClient()
 
     override val id = "strava"
@@ -66,7 +68,7 @@ class StravaClient(private val settings: Settings) : UploadTarget, RouteSource {
     }
 
     private suspend fun accessToken(): String {
-        val refresh = settings.stravaRefreshToken ?: throw StravaException("Nicht mit Strava verbunden")
+        val refresh = settings.stravaRefreshToken ?: throw StravaException(context.getString(R.string.err_strava_not_connected))
         if (settings.stravaAccessToken == null || settings.stravaExpiresAt < System.currentTimeMillis() / 1000 + 300) {
             tokenRequest(FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh))
         }
@@ -90,7 +92,7 @@ class StravaClient(private val settings: Settings) : UploadTarget, RouteSource {
             delay(2000)
             status = call(api("/uploads/${status.getLong("id")}").get().build()) { JSONObject(it) }
         }
-        return UploadResult.Failure("Strava verarbeitet die Datei noch (Zeitüberschreitung)")
+        return UploadResult.Failure(context.getString(R.string.err_strava_timeout))
     }
 
     private fun interpret(s: JSONObject): UploadResult? {
