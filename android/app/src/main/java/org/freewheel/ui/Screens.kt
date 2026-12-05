@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,7 +37,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -203,41 +206,115 @@ private fun RidesScreen(s: UiState, vm: SyncEngine) {
     }
 }
 
+private enum class RouteTab(val label: String) { DEVICE("Auf dem Gerät"), STRAVA("Strava") }
+
 @Composable
 private fun RoutesScreen(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(RouteTab.DEVICE) }
+    val idle = s.busy == null
+
+    // load each list the first time its tab is shown
+    LaunchedEffect(tab, s.stravaConnected) {
+        when (tab) {
+            RouteTab.DEVICE -> if (s.deviceRoutes == null && idle) vm.loadDeviceRoutes()
+            RouteTab.STRAVA -> if (s.stravaConnected && s.stravaRoutes == null && idle) vm.loadStravaRoutes()
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        SecondaryTabRow(selectedTabIndex = tab.ordinal) {
+            RouteTab.entries.forEach { t ->
+                val count = when (t) {
+                    RouteTab.DEVICE -> s.deviceRoutes?.size
+                    RouteTab.STRAVA -> s.stravaRoutes?.size
+                }
+                Tab(
+                    selected = tab == t,
+                    onClick = { tab = t },
+                    text = { Text(if (count != null) "${t.label} ($count)" else t.label) },
+                )
+            }
+        }
+        when (tab) {
+            RouteTab.DEVICE -> DeviceRoutes(s, vm, onPickGpx)
+            RouteTab.STRAVA -> StravaRoutes(s, vm)
+        }
+    }
+}
+
+@Composable
+private fun DeviceRoutes(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
+    val idle = s.busy == null
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPickGpx, enabled = s.busy == null) { Text("GPX-Datei …") }
-                if (s.stravaConnected) OutlinedButton(onClick = vm::loadStravaRoutes, enabled = s.busy == null) { Text("Strava-Routen") }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onPickGpx, enabled = idle) { Text("GPX-Datei senden …") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = vm::loadDeviceRoutes, enabled = idle) { Text("Aktualisieren") }
             }
             Text(
                 "Tipp: Routen aus Komoot & Co. als GPX exportieren und mit „Teilen → Freewheel“ senden.",
                 style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 8.dp),
             )
         }
-        s.stravaRoutes?.let { routes ->
-            item { Section("Strava") }
-            if (routes.isEmpty()) item { Text("Keine Routen in Strava gefunden.") }
-            items(routes, key = { "strava-${it.id}" }) { r ->
+        val dev = s.deviceRoutes
+        when {
+            dev == null -> item { Hint("Noch nicht geladen.") }
+            dev.isEmpty() -> item { Hint("Keine Routen auf dem Gerät.") }
+            else -> items(dev, key = { "dev-${it.id}" }) { r -> DeviceRouteRow(r, idle) { vm.deleteRoute(r) } }
+        }
+    }
+}
+
+@Composable
+private fun StravaRoutes(s: UiState, vm: SyncEngine) {
+    val idle = s.busy == null
+    if (!s.stravaConnected) {
+        Hint("Mit Strava verbinden (Einstellungen), um deine Strava-Routen hier zu sehen.")
+        return
+    }
+    // the device truncates long names, so compare by prefix
+    val onDevice = s.deviceRoutes.orEmpty().map { it.name.trim() }.filter { it.isNotEmpty() }
+    fun isOnDevice(name: String) = onDevice.any { name.trim().startsWith(it) }
+
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Deine Strava-Routen", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = vm::loadStravaRoutes, enabled = idle) { Text("Aktualisieren") }
+            }
+        }
+        val routes = s.stravaRoutes
+        when {
+            routes == null -> item { Hint("Noch nicht geladen.") }
+            routes.isEmpty() -> item { Hint("Keine Routen in Strava gefunden.") }
+            else -> items(routes, key = { "strava-${it.id}" }) { r ->
+                val present = isOnDevice(r.name)
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${km(r.distanceM)} · ${r.ascentM.toInt()} Hm", style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (present) {
+                                Icon(
+                                    Icons.Filled.CheckCircle, contentDescription = null,
+                                    modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(
+                                "${km(r.distanceM)} · ${r.ascentM.toInt()} Hm" + if (present) " · auf dem Gerät" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
-                    OutlinedButton(onClick = { vm.sendStravaRoute(r) }, enabled = s.busy == null) { Text("Aufs Gerät") }
+                    OutlinedButton(onClick = { vm.sendStravaRoute(r) }, enabled = idle) {
+                        Text(if (present) "Erneut" else "Aufs Gerät")
+                    }
                 }
+                HorizontalDivider()
             }
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Section("Auf dem Gerät", Modifier.weight(1f))
-                TextButton(onClick = vm::loadDeviceRoutes, enabled = s.busy == null) { Text("Aktualisieren") }
-            }
-        }
-        val dev = s.deviceRoutes
-        if (dev == null) item { Text("Noch nicht geladen.", style = MaterialTheme.typography.bodySmall) }
-        else items(dev, key = { "dev-${it.id}" }) { r -> DeviceRouteRow(r, s.busy == null) { vm.deleteRoute(r) } }
     }
 }
 
@@ -311,8 +388,8 @@ private fun SettingsScreen(s: UiState, vm: SyncEngine, onStravaLogin: () -> Unit
 }
 
 @Composable
-private fun Section(title: String, modifier: Modifier = Modifier) =
-    Text(title, modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+private fun Hint(text: String) =
+    Text(text, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall)
 
 @Composable
 private fun Empty(text: String) =
