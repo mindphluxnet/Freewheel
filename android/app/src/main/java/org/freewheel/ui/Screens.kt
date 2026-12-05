@@ -58,6 +58,8 @@ import androidx.core.net.toUri
 import org.freewheel.data.Ride
 import org.freewheel.data.UploadState
 import org.freewheel.protocol.DeviceRoute
+import org.freewheel.sync.SyncEngine
+import org.freewheel.sync.UiState
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,7 +68,7 @@ private enum class Tab(val label: String) { RIDES("Fahrten"), ROUTES("Routen"), 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(vm: AppViewModel, onPickGpx: () -> Unit, onStravaLogin: () -> Unit) {
+fun App(vm: SyncEngine, onPickGpx: () -> Unit, onStravaLogin: () -> Unit, onAutoSync: (Boolean) -> Unit) {
     val s by vm.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.RIDES) }
     val snackbar = remember { SnackbarHostState() }
@@ -129,7 +131,7 @@ fun App(vm: AppViewModel, onPickGpx: () -> Unit, onStravaLogin: () -> Unit) {
             when (tab) {
                 Tab.RIDES -> RidesScreen(s, vm)
                 Tab.ROUTES -> RoutesScreen(s, vm, onPickGpx)
-                Tab.SETTINGS -> SettingsScreen(s, vm, onStravaLogin)
+                Tab.SETTINGS -> SettingsScreen(s, vm, onStravaLogin, onAutoSync)
             }
         }
     }
@@ -153,7 +155,7 @@ fun App(vm: AppViewModel, onPickGpx: () -> Unit, onStravaLogin: () -> Unit) {
 }
 
 @Composable
-private fun RidesScreen(s: UiState, vm: AppViewModel) {
+private fun RidesScreen(s: UiState, vm: SyncEngine) {
     if (s.rides.isEmpty()) {
         Empty("Noch keine Fahrten. Tippe oben auf ⟳, um den Radcomputer zu synchronisieren.")
         return
@@ -202,7 +204,7 @@ private fun RidesScreen(s: UiState, vm: AppViewModel) {
 }
 
 @Composable
-private fun RoutesScreen(s: UiState, vm: AppViewModel, onPickGpx: () -> Unit) {
+private fun RoutesScreen(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,7 +258,7 @@ private fun DeviceRouteRow(r: DeviceRoute, enabled: Boolean, onDelete: () -> Uni
 }
 
 @Composable
-private fun SettingsScreen(s: UiState, vm: AppViewModel, onStravaLogin: () -> Unit) {
+private fun SettingsScreen(s: UiState, vm: SyncEngine, onStravaLogin: () -> Unit, onAutoSync: (Boolean) -> Unit) {
     var clientId by remember { mutableStateOf(vm.settings.stravaClientId) }
     var secret by remember { mutableStateOf(vm.settings.stravaClientSecret) }
     var autoUpload by remember { mutableStateOf(vm.settings.autoUpload) }
@@ -265,7 +267,20 @@ private fun SettingsScreen(s: UiState, vm: AppViewModel, onStravaLogin: () -> Un
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Radcomputer", style = MaterialTheme.typography.titleMedium)
                 Text("${s.deviceName ?: "noch keiner"} · ${s.connection}")
-                if (s.connected) OutlinedButton(onClick = { vm.disconnect() }) { Text("Trennen") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Automatisch synchronisieren")
+                        Text(
+                            "Sobald der Radcomputer in der Nähe ist und nach jeder Fahrt",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = s.autoSync, onCheckedChange = onAutoSync)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (s.connected) OutlinedButton(onClick = { vm.disconnect() }) { Text("Trennen") }
+                    if (s.deviceName != null) TextButton(onClick = vm::forgetDevice) { Text("Gerät vergessen") }
+                }
             }
         }
         Card(Modifier.fillMaxWidth()) {

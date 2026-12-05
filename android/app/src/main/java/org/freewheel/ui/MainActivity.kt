@@ -6,8 +6,8 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -15,33 +15,68 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.IntentCompat
+import org.freewheel.FreewheelApp
+import org.freewheel.sync.Presence
+import org.freewheel.sync.SyncEngine
 import org.freewheel.upload.StravaClient
 
 class MainActivity : ComponentActivity() {
-    private val vm: AppViewModel by viewModels()
+    private val engine: SyncEngine get() = (application as FreewheelApp).engine
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     private val pickGpx = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(vm::importGpx)
+        uri?.let(engine::importGpx)
+    }
+
+    /** Result of the system companion pairing dialog; success arrives via the association callback. */
+    private val pairing = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode != RESULT_OK) engine.showMessage("Kopplung abgebrochen")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
+        permissions.launch(
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        )
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            val dark = isSystemInDarkTheme()
             val ctx = LocalContext.current
-            MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)) {
+            val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+            MaterialTheme(colorScheme = scheme) {
                 App(
-                    vm,
+                    engine,
                     onPickGpx = { pickGpx.launch(arrayOf("*/*")) },
-                    onStravaLogin = {
-                        CustomTabsIntent.Builder().build().launchUrl(this, vm.strava.authorizeUri())
-                    },
+                    onStravaLogin = { CustomTabsIntent.Builder().build().launchUrl(this, engine.strava.authorizeUri()) },
+                    onAutoSync = ::setAutoSync,
                 )
             }
         }
+    }
+
+    private fun setAutoSync(enabled: Boolean) {
+        if (!enabled) {
+            Presence.disable(this)
+            engine.setAutoSyncEnabled(false)
+            return
+        }
+        Presence.associate(
+            this,
+            knownAddress = engine.settings.deviceAddress,
+            onPending = { pairing.launch(IntentSenderRequest.Builder(it).build()) },
+            onCreated = { info ->
+                engine.setAutoSyncEnabled(
+                    true,
+                    address = info.deviceMacAddress?.toString()?.uppercase(),
+                    name = info.displayName?.toString(),
+                )
+                engine.showMessage("Automatische Synchronisation ist aktiv")
+            },
+            onFailure = { engine.showMessage("Kopplung fehlgeschlagen: ${it ?: "unbekannter Fehler"}") },
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -53,10 +88,10 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val data: Uri? = intent.data
         when {
-            data != null && data.toString().startsWith(StravaClient.REDIRECT_URI) -> vm.handleStravaRedirect(data)
+            data != null && data.toString().startsWith(StravaClient.REDIRECT_URI) -> engine.handleStravaRedirect(data)
             intent.action == Intent.ACTION_SEND ->
-                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(vm::importGpx)
-            intent.action == Intent.ACTION_VIEW && data != null -> vm.importGpx(data)
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(engine::importGpx)
+            intent.action == Intent.ACTION_VIEW && data != null -> engine.importGpx(data)
         }
     }
 }

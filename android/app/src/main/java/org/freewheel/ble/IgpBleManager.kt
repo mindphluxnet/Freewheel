@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.channels.Channel as KChannel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import no.nordicsemi.android.ble.BleManager
 import no.nordicsemi.android.ble.callback.WriteProgressCallback
 import no.nordicsemi.android.ble.ktx.suspend
@@ -24,6 +25,9 @@ class IgpBleManager(context: Context) : BleManager(context) {
 
     /** Everything the device sends, already reassembled into frames / files. */
     val incoming = KChannel<Incoming>(KChannel.UNLIMITED)
+
+    /** Cycling status pushed by the device: 0 idle, 1 riding, 2 paused. */
+    val cyclingStatus = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 
     override fun isRequiredServiceSupported(gatt: BluetoothGatt): Boolean {
         for (ch in Channel.entries) {
@@ -53,6 +57,10 @@ class IgpBleManager(context: Context) : BleManager(context) {
         for (ev in events) {
             if (ev is Incoming.Packet && Messages.isTimeRequest(ev.header)) {
                 answerTime()
+                continue
+            }
+            if (ev is Incoming.Packet && Messages.isStatusPush(ev.header)) {
+                cyclingStatus.tryEmit(ev.header.result)
                 continue
             }
             if (ev is Incoming.Packet && ev.header.kind == Frame.KIND_REQUEST) continue // e.g. AGPS: not supported

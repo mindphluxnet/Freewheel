@@ -11,3 +11,4 @@ build/
 .idea/
 strava.json
 .strava-token.json
+signing/

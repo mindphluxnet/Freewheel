@@ -17,6 +17,7 @@ object Svc {
     const val CYCLING_DATA = 6
     const val ROUTE_PLAN = 7
     const val FACTORY = 11
+    const val DEV_STATUS = 13
     const val FILE_OPERATION = 21
 }
 
@@ -38,6 +39,12 @@ const val OP_ADD = 3
 const val BACK_EPHEMERIS = 5
 const val BACK_TIME = 6
 const val BACK_OP_SEND = 2
+
+object CyclingStatus {
+    const val IDLE = 0
+    const val RIDING = 1
+    const val PAUSED = 2
+}
 const val FILE_TYPE_ROUTE_PLAN = 2
 const val ROUTE_TYPE_CNX = 1
 
@@ -110,6 +117,9 @@ object Messages {
             message(9) { int(1, nowMs / 1000); int(2, utcOffsetMs / 1000); int(3, nowMs) }
         },
     )
+
+    /** Device status push (service 13); [FrameHeader.result] holds the cycling status. */
+    fun isStatusPush(h: FrameHeader) = h.kind == Frame.KIND_REQUEST && h.service == Svc.DEV_STATUS
 
     fun isTimeRequest(h: FrameHeader) =
         h.kind == Frame.KIND_REQUEST && h.service == Svc.BACK && h.sub == BACK_TIME

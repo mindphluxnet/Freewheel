@@ -31,6 +31,7 @@ class IgpDevice(context: Context) {
 
     val state: Flow<ConnectionState> = ble.stateAsFlow()
     val isReady: Boolean get() = ble.isReady
+    val cyclingStatus: Flow<Int> = ble.cyclingStatus
 
     suspend fun connect(device: BluetoothDevice) {
         ble.connect(device).retry(3, 200).useAutoConnect(false).timeout(20_000).suspend()

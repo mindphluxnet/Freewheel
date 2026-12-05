@@ -26,8 +26,9 @@ class DeviceScanner(private val context: Context) {
                 val cb = object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult) {
                         val name = result.scanRecord?.deviceName ?: result.device.name ?: return
+                        // once a device is known, never pick up someone else's computer (group rides)
                         val matches = if (preferredAddress != null) {
-                            result.device.address == preferredAddress || NAME.matches(name)
+                            result.device.address == preferredAddress
                         } else NAME.matches(name)
                         if (matches && cont.isActive) {
                             scanner.stopScan(this)

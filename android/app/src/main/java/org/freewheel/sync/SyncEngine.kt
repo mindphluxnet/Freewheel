@@ -1,15 +1,20 @@
-package org.freewheel.ui
+package org.freewheel.sync
 
-import android.app.Application
+import android.annotation.SuppressLint
+import android.content.Context
 import android.net.Uri
 import android.util.Log
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import no.nordicsemi.android.ble.ktx.state.ConnectionState
 import org.freewheel.ble.DeviceScanner
 import org.freewheel.ble.IgpDevice
@@ -18,6 +23,7 @@ import org.freewheel.data.Ride
 import org.freewheel.data.Settings
 import org.freewheel.data.UploadState
 import org.freewheel.protocol.Cnx
+import org.freewheel.protocol.CyclingStatus
 import org.freewheel.protocol.DeviceActivity
 import org.freewheel.protocol.DeviceRoute
 import org.freewheel.protocol.Gpx
@@ -42,16 +48,26 @@ data class UiState(
     val stravaConnected: Boolean = false,
     val stravaAthlete: String? = null,
     val pendingRoute: PendingRoute? = null,
+    val autoSync: Boolean = false,
     val message: String? = null,
 )
 
-class AppViewModel(app: Application) : AndroidViewModel(app) {
-    val settings = Settings(app)
-    private val store = ActivityStore(app)
-    private val scanner = DeviceScanner(app)
-    private val device = IgpDevice(app)
+/**
+ * Everything that talks to the bike computer or upload targets. Lives as long as
+ * the process, so the UI and the background [SyncService] share one connection.
+ */
+class SyncEngine(private val context: Context) {
+    val settings = Settings(context)
+    private val store = ActivityStore(context)
+    private val scanner = DeviceScanner(context)
+    private val device = IgpDevice(context)
     val strava = StravaClient(settings)
     private val targets: List<UploadTarget> = listOf(strava)
+    private val notifier = Notifier(context)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lock = Mutex()
+    private var uiJob: Job? = null
 
     private val _state = MutableStateFlow(
         UiState(
@@ -59,14 +75,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             deviceName = settings.deviceName,
             stravaConnected = strava.isConfigured(),
             stravaAthlete = settings.stravaAthleteName,
+            autoSync = Presence.isEnabled(context),
         )
     )
     val state: StateFlow<UiState> = _state
 
-    private var job: Job? = null
-
     init {
-        viewModelScope.launch {
+        scope.launch {
             device.state.collect { s ->
                 val (text, connected) = when (s) {
                     is ConnectionState.Connecting -> "Verbinde …" to false
@@ -78,29 +93,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(connection = text, connected = connected) }
             }
         }
+        scope.launch { watchRideEnd() }
     }
 
-    fun dismissMessage() = _state.update { it.copy(message = null) }
+    val connectionState get() = device.state
 
-    // --- task runner ----------------------------------------------------------
+    fun dismissMessage() = _state.update { it.copy(message = null) }
+    fun showMessage(m: String) = message(m)
+    private fun message(m: String) = _state.update { it.copy(message = m) }
+
+    // --- task runners -----------------------------------------------------------
+    /** User-triggered task: ignored while something else runs. */
     private fun run(label: String, block: suspend () -> Unit) {
-        if (job?.isActive == true) return
-        job = viewModelScope.launch {
-            _state.update { it.copy(busy = label, progress = null) }
-            try {
-                block()
-            } catch (e: Exception) {
-                Log.w(TAG, "$label failed", e)
-                _state.update { it.copy(message = e.message ?: e.javaClass.simpleName) }
-            } finally {
-                _state.update { it.copy(busy = null, progress = null, rides = store.all()) }
-            }
+        if (lock.isLocked || uiJob?.isActive == true) return
+        uiJob = scope.launch { locked(label) { block() } }
+    }
+
+    /** Runs [block] exclusively; waits for running tasks. Errors become UI messages. */
+    private suspend fun locked(label: String, block: suspend () -> Unit): Boolean = lock.withLock {
+        _state.update { it.copy(busy = label, progress = null) }
+        try {
+            block()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "$label failed", e)
+            message(e.message ?: e.javaClass.simpleName)
+            false
+        } finally {
+            _state.update { it.copy(busy = null, progress = null, rides = store.all()) }
         }
     }
 
     private fun progress(label: String, done: Int, total: Int) =
         _state.update { it.copy(busy = label, progress = if (total > 0) done.toFloat() / total else null) }
 
+    @SuppressLint("MissingPermission")
     private suspend fun ensureConnected() {
         if (device.isReady) return
         _state.update { it.copy(busy = "Suche Radcomputer …") }
@@ -109,15 +136,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(busy = "Verbinde …") }
         device.connect(found)
         settings.deviceAddress = found.address
-        @Suppress("MissingPermission")
         settings.deviceName = found.name ?: settings.deviceName
         _state.update { it.copy(deviceName = settings.deviceName) }
     }
 
-    fun disconnect() = viewModelScope.launch { runCatching { device.disconnect() } }
+    fun disconnect() = scope.launch { runCatching { device.disconnect() } }
 
-    // --- rides ----------------------------------------------------------------
+    // --- rides --------------------------------------------------------------------
     fun sync() = run("Synchronisiere …") {
+        val n = syncRides()
+        message(if (n == 0) "Keine neuen Fahrten" else "$n neue Fahrt(en) importiert")
+    }
+
+    /** Background sync (from [SyncService]); returns false if it failed. */
+    suspend fun backgroundSync(): Boolean = locked("Synchronisiere …") { syncRides() }
+
+    /** Connects, imports new rides, uploads them. Returns the number of new rides. */
+    private suspend fun syncRides(): Int {
         ensureConnected()
         _state.update { it.copy(busy = "Lese Fahrtenliste …") }
         val list = device.listActivities()
@@ -130,7 +165,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         todo.forEachIndexed { i, a -> download(a, "Fahrt ${i + 1}/${todo.size}") }
         _state.update { it.copy(rides = store.all()) }
         if (settings.autoUpload) uploadPending(onlyAfter = settings.autoImportAfter)
-        _state.update { it.copy(message = "${todo.size} neue Fahrt(en) importiert") }
+        return todo.size
     }
 
     private suspend fun download(a: DeviceActivity, label: String) {
@@ -159,18 +194,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun uploadOne(t: UploadTarget, r: Ride) {
-        val st = when (val res = t.upload(store.fitFile(r.fitTimestamp), "freewheel-${r.fitTimestamp}")) {
+        val res = try {
+            t.upload(store.fitFile(r.fitTimestamp), "freewheel-${r.fitTimestamp}")
+        } catch (e: Exception) {
+            UploadResult.Failure(e.message ?: e.javaClass.simpleName)
+        }
+        val st = when (res) {
             is UploadResult.Success -> UploadState(UploadState.Status.DONE, res.remoteId)
             is UploadResult.Duplicate -> UploadState(UploadState.Status.DUPLICATE, res.remoteId, "bereits vorhanden")
             is UploadResult.Failure -> UploadState(UploadState.Status.FAILED, null, res.message)
         }
         store.setUpload(r.fitTimestamp, t.id, st)
         _state.update { it.copy(rides = store.all()) }
+        notifier.uploadResult(t, store.get(r.fitTimestamp) ?: r, st)
     }
 
-    fun rideFile(r: Ride) = store.fitFile(r.fitTimestamp)
+    /**
+     * The device pushes its cycling status while connected. When a ride ends
+     * (riding/paused -> idle) the file is written shortly after: sync it.
+     */
+    private suspend fun watchRideEnd() {
+        var last = -1
+        device.cyclingStatus.collect { status ->
+            Log.i(TAG, "cycling status $last -> $status")
+            if (status == CyclingStatus.IDLE && (last == CyclingStatus.RIDING || last == CyclingStatus.PAUSED)) {
+                scope.launch {
+                    // the device needs a moment to finish the FIT file; retry a few times
+                    for (attempt in 1..4) {
+                        delay(10_000L * attempt)
+                        var found = 0
+                        locked("Neue Fahrt wird übertragen …") { found = syncRides() }
+                        if (found > 0) break
+                    }
+                }
+            }
+            last = status
+        }
+    }
 
-    // --- device routes --------------------------------------------------------
+    // --- device routes --------------------------------------------------------------
     fun loadDeviceRoutes() = run("Lese Routen …") {
         ensureConnected()
         _state.update { it.copy(deviceRoutes = device.listRoutes()) }
@@ -185,12 +247,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Called for GPX files shared to the app or picked by the user. */
     fun importGpx(uri: Uri) {
         try {
-            val track = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { Gpx.parse(it) }
+            val track = context.contentResolver.openInputStream(uri)!!.use { Gpx.parse(it) }
             val (dist, asc) = track.stats()
             val fallback = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Route"
             _state.update { it.copy(pendingRoute = PendingRoute(track.name ?: fallback, track, dist, asc)) }
         } catch (e: Exception) {
-            _state.update { it.copy(message = "GPX konnte nicht gelesen werden: ${e.message}") }
+            message("GPX konnte nicht gelesen werden: ${e.message}")
         }
     }
 
@@ -199,12 +261,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendPendingRoute(name: String) {
         val p = _state.value.pendingRoute ?: return
         _state.update { it.copy(pendingRoute = null) }
-        sendTrack(name, p.track)
+        run("Sende Route …") { sendTrack(name, p.track) }
     }
 
-    private fun sendTrack(name: String, track: Track) = run("Sende Route …") { sendTrackNow(name, track) }
+    private suspend fun sendTrack(name: String, track: Track) {
+        ensureConnected()
+        val simple = track.simplified(2.0)
+        val (dist, asc) = track.stats()
+        Log.i(TAG, "route '$name': ${track.points.size} -> ${simple.points.size} points")
+        device.uploadRoute(name.take(60), Cnx.encode(simple), dist, asc) { d, t -> progress("Sende Route …", d, t) }
+        _state.update { it.copy(deviceRoutes = device.listRoutes()) }
+        message("Route „$name“ ist auf dem Gerät")
+    }
 
-    // --- Strava ---------------------------------------------------------------
+    // --- Strava ---------------------------------------------------------------------
     fun saveStravaCredentials(id: String, secret: String) {
         settings.stravaClientId = id
         settings.stravaClientSecret = secret
@@ -212,14 +282,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun handleStravaRedirect(uri: Uri) {
         val code = uri.getQueryParameter("code")
-        val error = uri.getQueryParameter("error")
         if (code == null) {
-            _state.update { it.copy(message = "Strava-Anmeldung abgebrochen${error?.let { e -> " ($e)" } ?: ""}") }
+            message("Strava-Anmeldung abgebrochen${uri.getQueryParameter("error")?.let { " ($it)" } ?: ""}")
             return
         }
         run("Verbinde mit Strava …") {
             strava.finishAuthorization(code)
-            _state.update { it.copy(stravaConnected = true, stravaAthlete = settings.stravaAthleteName, message = "Mit Strava verbunden") }
+            _state.update { it.copy(stravaConnected = true, stravaAthlete = settings.stravaAthleteName) }
+            message("Mit Strava verbunden")
         }
     }
 
@@ -233,22 +303,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sendStravaRoute(r: RemoteRoute) = run("Lade Route von Strava …") {
-        val gpx = strava.downloadGpx(r)
-        val track = Gpx.parse(gpx.inputStream())
-        sendTrackNow(r.name, track)
+        sendTrack(r.name, Gpx.parse(strava.downloadGpx(r).inputStream()))
     }
 
-    private suspend fun sendTrackNow(name: String, track: Track) {
-        ensureConnected()
-        val simple = track.simplified(2.0)
-        val (dist, asc) = track.stats()
-        Log.i(TAG, "route '$name': ${track.points.size} -> ${simple.points.size} points")
-        device.uploadRoute(name.take(60), Cnx.encode(simple), dist, asc) { d, t -> progress("Sende Route …", d, t) }
-        _state.update { it.copy(deviceRoutes = device.listRoutes(), message = "Route „$name“ ist auf dem Gerät") }
+    // --- auto sync ------------------------------------------------------------------
+    /** Called after the system pairing dialog created (or removed) the companion association. */
+    fun setAutoSyncEnabled(enabled: Boolean, address: String? = null, name: String? = null) {
+        address?.let { settings.deviceAddress = it }
+        name?.let { settings.deviceName = it }
+        _state.update { it.copy(autoSync = enabled, deviceName = settings.deviceName) }
     }
 
-    override fun onCleared() {
-        device.close()
+    /** Forget the paired bike computer (e.g. after it was reset and changed its address). */
+    fun forgetDevice() {
+        Presence.disable(context)
+        settings.deviceAddress = null
+        settings.deviceName = null
+        disconnect()
+        _state.update { it.copy(deviceName = null, autoSync = false) }
     }
 
     companion object {

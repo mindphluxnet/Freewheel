@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -12,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "org.freewheel"
-        minSdk = 31
+        minSdk = 33
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
@@ -24,9 +25,27 @@ android {
         buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${strava["client_secret"] ?: ""}\"")
     }
 
+    // Release signing from ../../signing/signing.properties (git-ignored); unsigned without it.
+    val signingDir = rootProject.file("../signing")
+    val signingProps = Properties().apply {
+        val f = signingDir.resolve("signing.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (signingProps.isNotEmpty()) create("release") {
+            storeFile = signingDir.resolve(signingProps.getProperty("storeFile"))
+            storePassword = signingProps.getProperty("storePassword")
+            keyAlias = signingProps.getProperty("keyAlias")
+            keyPassword = signingProps.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     compileOptions {
