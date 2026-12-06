@@ -14,6 +14,8 @@ import org.freewheel.protocol.Frame
 import org.freewheel.protocol.Messages
 import org.freewheel.protocol.FrameAssembler
 import org.freewheel.protocol.Incoming
+import org.freewheel.protocol.Svc
+import org.freewheel.protocol.WeatherRequest
 import java.util.TimeZone
 import java.util.UUID
 
@@ -30,7 +32,7 @@ class IgpBleManager(context: Context) : BleManager(context) {
     val cyclingStatus = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 
     /** Emits whenever the device asks for weather data. */
-    val weatherRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val weatherRequests = MutableSharedFlow<WeatherRequest>(extraBufferCapacity = 1)
 
     override fun isRequiredServiceSupported(gatt: BluetoothGatt): Boolean {
         for (ch in Channel.entries) {
@@ -67,8 +69,13 @@ class IgpBleManager(context: Context) : BleManager(context) {
                 continue
             }
             if (ev is Incoming.Packet && Messages.isWeatherRequest(ev.header)) {
-                weatherRequests.tryEmit(Unit)
+                val req = WeatherRequest.parse(value)
+                Log.i(TAG, "weather request ${value.joinToString("") { "%02x".format(it) }} → $req")
+                weatherRequests.tryEmit(req)
                 continue
+            }
+            if (ev is Incoming.Packet && ev.header.kind == Frame.KIND_RESULT && ev.header.service == Svc.BACK) {
+                Log.i(TAG, "BACK result sub ${ev.header.sub} status ${ev.header.result}")
             }
             if (ev is Incoming.Packet && ev.header.kind == Frame.KIND_REQUEST) continue // e.g. AGPS: not supported
             incoming.trySend(ev)

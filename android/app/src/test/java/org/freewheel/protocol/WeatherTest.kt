@@ -31,10 +31,13 @@ class WeatherTest {
     }
 
     @Test
-    fun negativeTemperatureIsInt32Varint() {
+    fun negativeTemperatures() {
         val w = WeatherReport(WeatherNow(-3, 400, 0, -5, "t", 0, 0), emptyList(), emptyList())
-        // field 5 → {1: -3 as 10-byte varint, …}
-        assertEquals(true, hex(Messages.weather(w)).contains("08fdffffffffffffffff01"))
+        val hex = hex(Messages.weather(w))
+        // current temperature is uint32: -3 as 32-bit two's complement (5-byte varint)
+        assertEquals(true, hex.contains("2a1f08fdffffff0f1090"))
+        // day minimum is int32: -5 as 10-byte varint
+        assertEquals(true, hex.contains("20fbffffffffffffffff01"))
     }
 
     @Test
@@ -44,7 +47,7 @@ class WeatherTest {
         val json = JSONObject(
             """
             {"utc_offset_seconds":3600,
-             "current":{"time":1796473800,"temperature_2m":-1.6,"weather_code":71,"wind_speed_10m":12.4,"wind_direction_10m":250},
+             "current":{"time":1796473800,"temperature_2m":-1.6,"relative_humidity_2m":86.4,"weather_code":71,"wind_speed_10m":12.4,"wind_direction_10m":250},
              "hourly":{"time":[1796468400,1796472000,1796475600,1796479200,1796482800,1796486400],
                        "temperature_2m":[-2,-1.6,-1.2,-0.4,0.1,0.3],
                        "weather_code":[3,71,73,3,2,0],
@@ -59,12 +62,34 @@ class WeatherTest {
             """.trimIndent()
         )
         val w = OpenMeteo.parse(json, now)
-        assertEquals(WeatherNow(-2, 400, 1, -5, "2026-12-05 12:30", 250, 12), w.now)
+        assertEquals(WeatherNow(-2, 400, 1, -5, "2026-12-05 12:30", 250, 12, humidity = 86), w.now)
+        assertEquals(1000, w.pressureHpa)
         assertEquals(listOf("2026-12-05", "2026-12-06", "2026-12-07"), w.days.map { it.date })
         assertEquals(WeatherDay(401, 1, -5, 70, "2026-12-05"), w.days[0])
         // next four full hours after "now", in UTC
         assertEquals(listOf("2026-12-05 13:00", "2026-12-05 14:00", "2026-12-05 15:00", "2026-12-05 16:00"), w.hours.map { it.time })
         assertEquals(WeatherHour(104, 0, 0, "2026-12-05 14:00", 260, 13), w.hours[1])
         assertEquals(listOf(401, 104, 103, 100), w.hours.map { it.code })
+    }
+
+    @Test
+    fun defaultReportCarriesPressureAndHumidity() {
+        val w = WeatherReport(WeatherNow(5, 100, 6, 1, "t", 0, 0, humidity = 80), emptyList(), emptyList())
+        val hex = hex(Messages.weather(w))
+        assertEquals(true, hex.endsWith("3a0308e807")) // field 7 {1: 1000}
+        assertEquals(true, hex.contains("4850")) // current field 9 = 80
+    }
+
+    @Test
+    fun parsesWeatherRequestAndLimits() {
+        val raw = ByteArray(20) { 0xFF.toByte() }.also { it[0] = 3; it[1] = 3; it[2] = 2; it[8] = 5; it[9] = 0; it[10] = 12; it[11] = 0 }
+        assertEquals(WeatherRequest(5, 12), WeatherRequest.parse(raw))
+        assertEquals(WeatherRequest(null, null), WeatherRequest.parse(ByteArray(20) { 0xFF.toByte() }))
+
+        val hours = (0 until 24).map { WeatherHour(100, it, 0, "h$it", 0, 0) }
+        val days = (0 until 7).map { WeatherDay(100, it, 0, 0, "d$it") }
+        val w = WeatherReport(WeatherNow(0, 100, 0, 0, "t", 0, 0), days, hours)
+        assertEquals(3 to 4, w.limit(null).let { it.days.size to it.hours.size })
+        assertEquals(5 to 12, w.limit(WeatherRequest(5, 12)).let { it.days.size to it.hours.size })
     }
 }

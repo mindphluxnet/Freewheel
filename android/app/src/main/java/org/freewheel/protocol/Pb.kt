@@ -14,6 +14,9 @@ class PbWriter {
 
     fun int(field: Int, value: Int): PbWriter = int(field, value.toLong())
 
+    /** uint32 field: negative values are sent as their 32-bit two's complement (5-byte varint). */
+    fun uint32(field: Int, value: Int): PbWriter = int(field, value.toLong() and 0xFFFFFFFFL)
+
     fun bytes(field: Int, value: ByteArray): PbWriter {
         varint((field.toLong() shl 3) or 2L)
         varint(value.size.toLong())

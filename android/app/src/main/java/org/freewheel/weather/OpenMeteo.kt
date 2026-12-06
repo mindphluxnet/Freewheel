@@ -25,10 +25,10 @@ class OpenMeteo(private val http: OkHttpClient = OkHttpClient()) {
         val url = String.format(
             Locale.ROOT,
             "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f" +
-                "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m" +
+                "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m" +
                 "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,wind_direction_10m" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-                "&forecast_days=3&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh",
+                "&forecast_days=7&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh",
             lat, lon,
         )
         http.newCall(Request.Builder().url(url).build()).execute().use { r ->
@@ -41,7 +41,10 @@ class OpenMeteo(private val http: OkHttpClient = OkHttpClient()) {
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneOffset.UTC)
         private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)
 
-        /** Converts an Open-Meteo response (timeformat=unixtime) into the device's format. */
+        /**
+         * Converts an Open-Meteo response (timeformat=unixtime) into the device's format,
+         * with up to 7 days and 24 hours; [WeatherReport.limit] trims it to the device's request.
+         */
         fun parse(json: JSONObject, nowUnix: Long): WeatherReport {
             val offset = json.optLong("utc_offset_seconds", 0)
             val cur = json.getJSONObject("current")
@@ -49,7 +52,7 @@ class OpenMeteo(private val http: OkHttpClient = OkHttpClient()) {
             val hourly = json.getJSONObject("hourly")
 
             val dayTimes = daily.getJSONArray("time")
-            val days = (0 until minOf(3, dayTimes.length())).map { i ->
+            val days = (0 until minOf(7, dayTimes.length())).map { i ->
                 WeatherDay(
                     code = WeatherCodes.fromWmo(daily.getJSONArray("weather_code").optInt(i, -1)),
                     max = daily.getJSONArray("temperature_2m_max").int(i),
@@ -63,7 +66,7 @@ class OpenMeteo(private val http: OkHttpClient = OkHttpClient()) {
             val hourTimes = hourly.getJSONArray("time")
             val hours = (0 until hourTimes.length())
                 .filter { hourTimes.getLong(it) > nowUnix }
-                .take(4)
+                .take(24)
                 .map { i ->
                     WeatherHour(
                         code = WeatherCodes.fromWmo(hourly.getJSONArray("weather_code").optInt(i, -1)),
@@ -83,6 +86,7 @@ class OpenMeteo(private val http: OkHttpClient = OkHttpClient()) {
                 time = TIME.format(Instant.ofEpochSecond(cur.optLong("time", nowUnix))),
                 windDeg = cur.optDouble("wind_direction_10m", 0.0).roundToInt(),
                 windSpeed = cur.optDouble("wind_speed_10m", 0.0).roundToInt(),
+                humidity = cur.optDouble("relative_humidity_2m").takeIf { !it.isNaN() }?.roundToInt(),
             )
             return WeatherReport(now, days, hours)
         }

@@ -37,6 +37,7 @@ import org.freewheel.upload.UploadTarget
 import org.freewheel.weather.Locator
 import org.freewheel.weather.OpenMeteo
 import org.freewheel.protocol.WeatherReport
+import org.freewheel.protocol.WeatherRequest
 
 /** A GPX route waiting for confirmation before it is sent to the device. */
 data class PendingRoute(val name: String, val track: Track, val distanceM: Double, val ascentM: Double)
@@ -76,6 +77,8 @@ class SyncEngine(private val context: Context) {
     private val openMeteo = OpenMeteo()
     private var weatherCache: Pair<Long, WeatherReport>? = null
     private var weatherJob: Job? = null
+    /** The device's last weather request; its day and hour counts are used for every update. */
+    private var lastWeatherRequest: WeatherRequest? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lock = Mutex()
@@ -109,7 +112,7 @@ class SyncEngine(private val context: Context) {
             }
         }
         scope.launch { watchRideEnd() }
-        scope.launch { device.weatherRequests.collect { pushWeatherQuietly() } }
+        scope.launch { device.weatherRequests.collect { pushWeatherQuietly(it) } }
     }
 
     val connectionState get() = device.state
@@ -375,8 +378,9 @@ class SyncEngine(private val context: Context) {
         weatherJob = null
     }
 
-    private suspend fun pushWeatherQuietly() {
+    private suspend fun pushWeatherQuietly(request: WeatherRequest? = null) {
         if (!settings.weatherEnabled || !device.isReady) return
+        if (request != null) lastWeatherRequest = request
         try {
             pushWeather()
         } catch (e: Exception) {
@@ -391,8 +395,9 @@ class SyncEngine(private val context: Context) {
             val (lat, lon) = locator.locate() ?: throw IllegalStateException(str(R.string.err_no_location))
             openMeteo.fetch(lat, lon).also { weatherCache = now to it }
         }
-        device.sendWeather(report)
-        Log.i(TAG, "weather sent: ${report.now.temp} °C, code ${report.now.code}")
+        val sent = report.limit(lastWeatherRequest)
+        device.sendWeather(sent)
+        Log.i(TAG, "weather sent: ${sent.now.temp} °C, code ${sent.now.code}, wind ${sent.now.windSpeed} km/h, ${sent.days.size} days, ${sent.hours.size} hours")
     }
 
     /** Forget the paired bike computer (e.g. after it was reset and changed its address). */

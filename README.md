@@ -21,8 +21,7 @@ Not affiliated with iGPSPORT, Strava or Komoot.
 ## Status
 
 Early but working: device sync (manual and automatic), FIT download, route
-upload/delete, Strava OAuth/upload/routes, time sync. Weather is new and
-still being tested on the device. Uploads go through an `UploadTarget` interface so
+upload/delete, Strava OAuth/upload/routes, time sync, weather. Uploads go through an `UploadTarget` interface so
 other services (e.g. a self-hosted server) can be added.
 
 ## Building

@@ -145,31 +145,44 @@ Frame.build(service 3, sub 6, op 2,
 The device acknowledges with a result packet `02 03 06 FF 02 … 00` on "fourth",
 sets its clock and stops asking.
 
-### Weather – format verified, display being tested
+### Weather – verified
 
-The device may ask with `03 03 02 …` (BACK, sub 2); the weather can also be
-sent unsolicited, e.g. after connecting and then hourly. Packet on "fourth":
+The device asks with `03 03 02 FF 01 …` on "second" (BACK, sub 2), e.g. right after
+connecting and when the weather screen is opened; it shows "waiting for weather
+information" until it gets an answer. The vendor library reads the wanted number of
+days and hours from header bytes 8–9 and 10–11 (uint16 LE, `FFFF` = not given; then
+3 days and 4 hours). The BSC300T sends `FFFF` for both. The weather can also be
+sent unsolicited, e.g. hourly. Packet on "fourth":
 
 ```
 Frame.build(service 3, sub 2, op 2, back_msg{
   1: 3, 2: 2, 3: 2,
-  4: {1: code, 2: max °C, 3: min °C, 4: rain %, 5: "yyyy-MM-dd"}            × 3 (today + 2 days)
+  4: {1: code, 2: max °C, 3: min °C, 4: rain %, 5: "yyyy-MM-dd",
+      6: sunrise, 7: sunset}                                                 × days (default 3)
   5: {1: temp °C, 2: code, 3: day max, 4: day min, 5: "yyyy-MM-dd HH:mm",
-      6: wind direction ° (string), 7: wind speed (string)}                  current
+      6: wind direction ° (string), 7: wind speed km/h (string),
+      9: humidity %, 10: air quality, 11: region (string)}                   current
   6: {1: code, 2: temp °C, 3: rain %, 4: "yyyy-MM-dd HH:mm",
-      5: wind direction ° (string), 6: wind speed (string)}                  × 4 (next hours)
-  7: {1: air pressure hPa}                                                   optional
+      5: wind direction ° (string), 6: wind speed km/h (string)}             × hours (default 4)
+  7: {1: air pressure hPa}                                                   the vendor app always sends 1000
 })
 ```
 
-- Temperatures are int32 (negative values as 10-byte varints).
+The device answers with a result packet `02 03 02 FF 02 …` on "fourth";
+byte 7 = 0 accepted, 1 rejected (nothing is shown then).
+
+- **Field types matter.** In the vendor schema codes, rain probability, humidity,
+  air quality, air pressure **and the current temperature (field 5.1)** are
+  uint32; day/hour temperatures and the day max/min of field 5 are int32. A
+  negative current temperature must therefore be sent as a 32-bit two's
+  complement (5-byte varint, `ff ff ff ff 0f` for −1). Encoded as int32
+  (10-byte varint) the device rejects the whole packet with result 1.
 - Condition codes are QWeather icon codes (100 sunny, 101 cloudy, 104 overcast,
   300 showers, 305–307 rain, 400–402 snow, 501 fog, 999 unknown …).
-- Times are in UTC according to Gadgetbridge.
-- Freewheel reproduces a vendor-app packet byte for byte (unit test
-  `WeatherTest`, vector from Gadgetbridge). In that capture the current wind
-  speed is `2` and the hourly ones `13`; whether the device expects km/h or
-  the Beaufort scale is not confirmed. Freewheel sends km/h, like Gadgetbridge.
+- Times are in UTC (as in the vendor app's `utcTime` fields).
+- The device shows the wind speed as sent, with the unit km/h.
+- Fields 4.6/4.7 (sunrise/sunset), 5.10 and 5.11 are optional; Freewheel does
+  not send them.
 
 ### AGPS ephemeris – not planned
 
@@ -190,7 +203,6 @@ vendor app uses the same transition to start its ride sync.
 ## Open points
 
 - Confirm the cycling status push during a real ride.
-- Weather: confirm the display, the time zone of the time fields and the wind unit.
 - Air pressure (sub 3) and elevation (sub 4) requests have not been seen yet.
 - Device settings (user data, units) are not implemented.
 
