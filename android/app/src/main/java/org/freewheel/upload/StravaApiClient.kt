@@ -14,6 +14,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Response
 import org.freewheel.R
+import org.freewheel.data.ApiAccount
 import org.freewheel.data.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,21 +24,28 @@ import java.io.IOException
 class StravaException(message: String) : IOException(message)
 
 /**
- * Strava API v3 with the user's own API application (client id/secret).
- * OAuth via the mobile authorize page and a freewheel://localhost redirect.
+ * Strava API v3, or a server that speaks it (Rydr), with the user's own API
+ * application (client id/secret). OAuth via the mobile authorize page and a
+ * freewheel://localhost/<id> redirect.
  */
-class StravaClient(private val context: Context, private val settings: Settings) : UploadTarget, RouteSource {
+class StravaApiClient(
+    private val context: Context,
+    val account: ApiAccount,
+    override val id: String,
+    override val label: String,
+    /** Server address without trailing slash, e.g. https://www.strava.com. */
+    private val server: () -> String,
+) : UploadTarget, RouteSource {
     private val http = OkHttpClient()
 
-    override val id = "strava"
-    override val label = "Strava"
+    val redirectUri = "freewheel://localhost/$id"
 
-    override fun isConfigured() = settings.stravaRefreshToken != null
-    fun hasCredentials() = settings.stravaClientId.isNotBlank() && settings.stravaClientSecret.isNotBlank()
+    override fun isConfigured() = account.refreshToken != null && server().isNotBlank()
+    fun hasCredentials() = account.clientId.isNotBlank() && account.clientSecret.isNotBlank()
 
-    fun authorizeUri(): Uri = Uri.parse("https://www.strava.com/oauth/mobile/authorize").buildUpon()
-        .appendQueryParameter("client_id", settings.stravaClientId)
-        .appendQueryParameter("redirect_uri", REDIRECT_URI)
+    fun authorizeUri(): Uri = Uri.parse("${server()}/oauth/mobile/authorize").buildUpon()
+        .appendQueryParameter("client_id", account.clientId)
+        .appendQueryParameter("redirect_uri", redirectUri)
         .appendQueryParameter("response_type", "code")
         .appendQueryParameter("approval_prompt", "auto")
         .appendQueryParameter("scope", "read,read_all,activity:write")
@@ -47,36 +55,36 @@ class StravaClient(private val context: Context, private val settings: Settings)
     suspend fun finishAuthorization(code: String) {
         val json = tokenRequest(FormBody.Builder().add("code", code).add("grant_type", "authorization_code"))
         json.optJSONObject("athlete")?.let {
-            settings.stravaAthleteId = it.optLong("id")
-            settings.stravaAthleteName = listOf(it.optString("firstname"), it.optString("lastname"))
+            account.athleteId = it.optLong("id")
+            account.athleteName = listOf(it.optString("firstname"), it.optString("lastname"))
                 .filter { s -> s.isNotBlank() }.joinToString(" ")
         }
     }
 
-    fun disconnect() = settings.clearStrava()
+    fun disconnect() = account.clear()
 
     private suspend fun tokenRequest(form: FormBody.Builder): JSONObject {
-        val body = form.add("client_id", settings.stravaClientId)
-            .add("client_secret", settings.stravaClientSecret).build()
-        val json = call(Request.Builder().url("https://www.strava.com/oauth/token").post(body).build()) {
+        val body = form.add("client_id", account.clientId)
+            .add("client_secret", account.clientSecret).build()
+        val json = call(Request.Builder().url("${server()}/oauth/token").post(body).build()) {
             JSONObject(it)
         }
-        settings.stravaAccessToken = json.getString("access_token")
-        settings.stravaRefreshToken = json.getString("refresh_token")
-        settings.stravaExpiresAt = json.getLong("expires_at")
+        account.accessToken = json.getString("access_token")
+        account.refreshToken = json.getString("refresh_token")
+        account.expiresAt = json.getLong("expires_at")
         return json
     }
 
     private suspend fun accessToken(): String {
-        val refresh = settings.stravaRefreshToken ?: throw StravaException(context.getString(R.string.err_strava_not_connected))
-        if (settings.stravaAccessToken == null || settings.stravaExpiresAt < System.currentTimeMillis() / 1000 + 300) {
+        val refresh = account.refreshToken ?: throw StravaException(context.getString(R.string.err_not_connected, label))
+        if (account.accessToken == null || account.expiresAt < System.currentTimeMillis() / 1000 + 300) {
             tokenRequest(FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh))
         }
-        return settings.stravaAccessToken!!
+        return account.accessToken!!
     }
 
     private suspend fun api(path: String): Request.Builder =
-        Request.Builder().url("https://www.strava.com/api/v3$path")
+        Request.Builder().url("${server()}/api/v3$path")
             .header("Authorization", "Bearer ${accessToken()}")
 
     // --- uploads --------------------------------------------------------------
@@ -92,7 +100,7 @@ class StravaClient(private val context: Context, private val settings: Settings)
             delay(2000)
             status = call(api("/uploads/${status.getLong("id")}").get().build()) { JSONObject(it) }
         }
-        return UploadResult.Failure(context.getString(R.string.err_strava_timeout))
+        return UploadResult.Failure(context.getString(R.string.err_upload_timeout, label))
     }
 
     private fun interpret(s: JSONObject): UploadResult? {
@@ -107,11 +115,11 @@ class StravaClient(private val context: Context, private val settings: Settings)
         }
     }
 
-    override fun activityUrl(remoteId: String) = "https://www.strava.com/activities/$remoteId"
+    override fun activityUrl(remoteId: String) = "${server()}/activities/$remoteId"
 
     // --- routes ---------------------------------------------------------------
     override suspend fun listRoutes(): List<RemoteRoute> {
-        val athlete = settings.stravaAthleteId
+        val athlete = account.athleteId
         val out = mutableListOf<RemoteRoute>()
         var page = 1
         while (true) {
@@ -143,10 +151,14 @@ class StravaClient(private val context: Context, private val settings: Settings)
     private fun checked(r: Response): Response {
         if (r.isSuccessful) return r
         val msg = runCatching { JSONObject(r.body.string()).optString("message") }.getOrNull()
-        throw StravaException("Strava: HTTP ${r.code}${msg?.let { " – $it" } ?: ""}")
+        throw StravaException("$label: HTTP ${r.code}${msg?.let { " – $it" } ?: ""}")
     }
 
     companion object {
-        const val REDIRECT_URI = "freewheel://localhost/strava"
+        fun strava(context: Context, settings: Settings) =
+            StravaApiClient(context, settings.strava, "strava", "Strava") { "https://www.strava.com" }
+
+        fun rydr(context: Context, settings: Settings) =
+            StravaApiClient(context, settings.rydr, "rydr", "Rydr") { settings.rydrUrl }
     }
 }

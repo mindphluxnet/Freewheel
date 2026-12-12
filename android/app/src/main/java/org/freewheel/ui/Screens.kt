@@ -69,6 +69,7 @@ import org.freewheel.data.UploadState
 import org.freewheel.protocol.DeviceRoute
 import org.freewheel.sync.SyncEngine
 import org.freewheel.sync.UiState
+import org.freewheel.upload.StravaApiClient
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,7 +81,7 @@ private enum class Tab(@StringRes val label: Int) { RIDES(R.string.tab_rides), R
 fun App(
     vm: SyncEngine,
     onPickGpx: () -> Unit,
-    onStravaLogin: () -> Unit,
+    onLogin: (StravaApiClient) -> Unit,
     onAutoSync: (Boolean) -> Unit,
     onWeather: (Boolean) -> Unit,
     onWeatherBackground: () -> Unit,
@@ -147,7 +148,7 @@ fun App(
             when (tab) {
                 Tab.RIDES -> RidesScreen(s, vm)
                 Tab.ROUTES -> RoutesScreen(s, vm, onPickGpx)
-                Tab.SETTINGS -> SettingsScreen(s, vm, onStravaLogin, onAutoSync, onWeather, onWeatherBackground)
+                Tab.SETTINGS -> SettingsScreen(s, vm, onLogin, onAutoSync, onWeather, onWeatherBackground)
             }
         }
     }
@@ -191,26 +192,27 @@ private fun RidesScreen(s: UiState, vm: SyncEngine) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                val strava = r.uploads["strava"]
-                when {
-                    !r.downloaded -> OutlinedButton(onClick = { vm.downloadRide(r) }, enabled = s.busy == null) { Text(stringResource(R.string.ride_download)) }
-                    strava?.status == UploadState.Status.DONE || strava?.status == UploadState.Status.DUPLICATE -> {
+                if (!r.downloaded) {
+                    OutlinedButton(onClick = { vm.downloadRide(r) }, enabled = s.busy == null) { Text(stringResource(R.string.ride_download)) }
+                } else {
+                    val connected = listOfNotNull(vm.strava.takeIf { s.stravaConnected }, vm.rydr.takeIf { s.rydrConnected })
+                    // Where the ride is: a link per service (also after disconnecting).
+                    for (t in listOf(vm.strava, vm.rydr).filter { r.uploadedTo(it.id) }) {
                         TextButton(onClick = {
-                            strava.remoteId?.let { id ->
-                                vm.strava.activityUrl(id).let { ctx.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) }
-                            }
+                            r.uploads[t.id]?.remoteId?.let { id -> ctx.startActivity(Intent(Intent.ACTION_VIEW, t.activityUrl(id).toUri())) }
                         }) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Strava")
+                            Text(t.label)
                         }
                     }
-                    s.stravaConnected -> OutlinedButton(onClick = { vm.uploadRide(r) }, enabled = s.busy == null) {
-                        if (strava?.status == UploadState.Status.FAILED) {
-                            Icon(Icons.Filled.Warning, contentDescription = strava.message)
+                    val missing = connected.filter { !r.uploadedTo(it.id) }
+                    if (missing.isNotEmpty()) OutlinedButton(onClick = { vm.uploadRide(r) }, enabled = s.busy == null) {
+                        missing.firstNotNullOfOrNull { r.uploads[it.id]?.takeIf { u -> u.status == UploadState.Status.FAILED } }?.let {
+                            Icon(Icons.Filled.Warning, contentDescription = it.message)
                             Spacer(Modifier.width(4.dp))
                         }
-                        Text(stringResource(R.string.upload))
+                        Text(if (connected.size > 1 && missing.size == 1) stringResource(R.string.upload_to, missing[0].label) else stringResource(R.string.upload))
                     }
                 }
             }
@@ -351,13 +353,11 @@ private fun DeviceRouteRow(r: DeviceRoute, enabled: Boolean, onDelete: () -> Uni
 private fun SettingsScreen(
     s: UiState,
     vm: SyncEngine,
-    onStravaLogin: () -> Unit,
+    onLogin: (StravaApiClient) -> Unit,
     onAutoSync: (Boolean) -> Unit,
     onWeather: (Boolean) -> Unit,
     onWeatherBackground: () -> Unit,
 ) {
-    var clientId by remember { mutableStateOf(vm.settings.stravaClientId) }
-    var secret by remember { mutableStateOf(vm.settings.stravaClientSecret) }
     var autoUpload by remember { mutableStateOf(vm.settings.autoUpload) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -404,28 +404,63 @@ private fun SettingsScreen(
                 }
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.strava), style = MaterialTheme.typography.titleMedium)
-                if (s.stravaConnected) {
-                    Text(stringResource(R.string.strava_connected_as, s.stravaAthlete ?: "?"))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.auto_upload), Modifier.weight(1f))
-                        Switch(checked = autoUpload, onCheckedChange = { autoUpload = it; vm.settings.autoUpload = it })
-                    }
-                    OutlinedButton(onClick = vm::disconnectStrava) { Text(stringResource(R.string.strava_logout)) }
-                } else {
-                    Text(
-                        stringResource(R.string.strava_setup_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedTextField(clientId, { clientId = it }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(secret, { secret = it }, label = { Text("Client Secret") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Button(
-                        onClick = { vm.saveStravaCredentials(clientId, secret); onStravaLogin() },
-                        enabled = clientId.isNotBlank() && secret.isNotBlank(),
-                    ) { Text(stringResource(R.string.strava_connect)) }
+        ServiceCard(
+            vm, vm.strava, s.stravaConnected, s.stravaAthlete, stringResource(R.string.strava_setup_hint), onLogin,
+        )
+        ServiceCard(
+            vm, vm.rydr, s.rydrConnected, s.rydrAthlete, stringResource(R.string.rydr_setup_hint), onLogin,
+            server = vm.settings.rydrUrl, onServer = { vm.settings.rydrUrl = it },
+        )
+        if (s.stravaConnected || s.rydrConnected) {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.auto_upload), Modifier.weight(1f))
+                    Switch(checked = autoUpload, onCheckedChange = { autoUpload = it; vm.settings.autoUpload = it })
                 }
+            }
+        }
+    }
+}
+
+/** Connection to Strava or a server that speaks its API (Rydr: with an address field). */
+@Composable
+private fun ServiceCard(
+    vm: SyncEngine,
+    service: StravaApiClient,
+    connected: Boolean,
+    athlete: String?,
+    hint: String,
+    onLogin: (StravaApiClient) -> Unit,
+    server: String? = null,
+    onServer: (String) -> Unit = {},
+) {
+    var clientId by remember { mutableStateOf(service.account.clientId) }
+    var secret by remember { mutableStateOf(service.account.clientSecret) }
+    var address by remember { mutableStateOf(server ?: "") }
+    val addressOk = server == null || address.trim().let { it.startsWith("https://") || it.startsWith("http://") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(service.label, style = MaterialTheme.typography.titleMedium)
+            if (connected) {
+                Text(stringResource(R.string.strava_connected_as, athlete ?: "?"))
+                if (server != null) Text(server, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { vm.disconnect(service) }) { Text(stringResource(R.string.strava_logout)) }
+            } else {
+                Text(hint, style = MaterialTheme.typography.bodySmall)
+                if (server != null) OutlinedTextField(
+                    address, { address = it }, label = { Text(stringResource(R.string.server_address)) },
+                    placeholder = { Text("https://rydr.example.org") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(clientId, { clientId = it }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(secret, { secret = it }, label = { Text("Client Secret") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        if (server != null) onServer(address)
+                        vm.saveCredentials(service, clientId, secret)
+                        onLogin(service)
+                    },
+                    enabled = clientId.isNotBlank() && secret.isNotBlank() && addressOk,
+                ) { Text(stringResource(R.string.connect_with, service.label)) }
             }
         }
     }

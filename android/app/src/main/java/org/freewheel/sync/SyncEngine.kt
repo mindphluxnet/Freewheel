@@ -31,7 +31,7 @@ import org.freewheel.protocol.DeviceRoute
 import org.freewheel.protocol.Gpx
 import org.freewheel.protocol.Track
 import org.freewheel.upload.RemoteRoute
-import org.freewheel.upload.StravaClient
+import org.freewheel.upload.StravaApiClient
 import org.freewheel.upload.UploadResult
 import org.freewheel.upload.UploadTarget
 import org.freewheel.weather.Locator
@@ -53,6 +53,8 @@ data class UiState(
     val stravaRoutes: List<RemoteRoute>? = null,
     val stravaConnected: Boolean = false,
     val stravaAthlete: String? = null,
+    val rydrConnected: Boolean = false,
+    val rydrAthlete: String? = null,
     val pendingRoute: PendingRoute? = null,
     val autoSync: Boolean = false,
     val weatherEnabled: Boolean = false,
@@ -70,8 +72,10 @@ class SyncEngine(private val context: Context) {
     private val store = ActivityStore(context)
     private val scanner = DeviceScanner(context)
     private val device = IgpDevice(context)
-    val strava = StravaClient(context, settings)
-    private val targets: List<UploadTarget> = listOf(strava)
+    val strava = StravaApiClient.strava(context, settings)
+    val rydr = StravaApiClient.rydr(context, settings)
+    private val services = listOf(strava, rydr)
+    val targets: List<UploadTarget> = services
     private val notifier = Notifier(context)
     private val locator = Locator(context, settings)
     private val openMeteo = OpenMeteo()
@@ -89,7 +93,9 @@ class SyncEngine(private val context: Context) {
             rides = store.all(),
             deviceName = settings.deviceName,
             stravaConnected = strava.isConfigured(),
-            stravaAthlete = settings.stravaAthleteName,
+            stravaAthlete = settings.strava.athleteName,
+            rydrConnected = rydr.isConfigured(),
+            rydrAthlete = settings.rydr.athleteName,
             autoSync = Presence.isEnabled(context),
             weatherEnabled = settings.weatherEnabled && locator.hasPermission(),
             weatherBackground = locator.hasBackgroundPermission(),
@@ -200,8 +206,9 @@ class SyncEngine(private val context: Context) {
         download(DeviceActivity(r.fitTimestamp, r.size), str(R.string.busy_downloading))
     }
 
+    /** Uploads a ride to every connected service that does not have it yet. */
     fun uploadRide(r: Ride) = run(str(R.string.busy_uploading)) {
-        targets.filter { it.isConfigured() }.forEach { uploadOne(it, r) }
+        targets.filter { it.isConfigured() && !r.uploadedTo(it.id) }.forEach { uploadOne(it, r) }
     }
 
     private suspend fun uploadPending(onlyAfter: Long) {
@@ -296,28 +303,39 @@ class SyncEngine(private val context: Context) {
         message(str(R.string.msg_route_sent, name))
     }
 
-    // --- Strava ---------------------------------------------------------------------
-    fun saveStravaCredentials(id: String, secret: String) {
-        settings.stravaClientId = id
-        settings.stravaClientSecret = secret
+    // --- Strava and Rydr --------------------------------------------------------------
+    fun saveCredentials(service: StravaApiClient, id: String, secret: String) {
+        service.account.clientId = id
+        service.account.clientSecret = secret
     }
 
-    fun handleStravaRedirect(uri: Uri) {
+    /** The service whose OAuth redirect this is, if any. */
+    fun serviceFor(uri: Uri): StravaApiClient? = services.firstOrNull { uri.toString().startsWith(it.redirectUri) }
+
+    fun handleRedirect(service: StravaApiClient, uri: Uri) {
         val code = uri.getQueryParameter("code")
         if (code == null) {
-            message(str(R.string.msg_strava_cancelled) + (uri.getQueryParameter("error")?.let { " ($it)" } ?: ""))
+            message(str(R.string.msg_login_cancelled, service.label) + (uri.getQueryParameter("error")?.let { " ($it)" } ?: ""))
             return
         }
-        run(str(R.string.busy_strava_connecting)) {
-            strava.finishAuthorization(code)
-            _state.update { it.copy(stravaConnected = true, stravaAthlete = settings.stravaAthleteName) }
-            message(str(R.string.msg_strava_connected))
+        run(str(R.string.busy_connecting_to, service.label)) {
+            service.finishAuthorization(code)
+            updateServices()
+            message(str(R.string.msg_connected_to, service.label))
         }
     }
 
-    fun disconnectStrava() {
-        strava.disconnect()
-        _state.update { it.copy(stravaConnected = false, stravaAthlete = null, stravaRoutes = null) }
+    fun disconnect(service: StravaApiClient) {
+        service.disconnect()
+        updateServices()
+        if (service === strava) _state.update { it.copy(stravaRoutes = null) }
+    }
+
+    private fun updateServices() = _state.update {
+        it.copy(
+            stravaConnected = strava.isConfigured(), stravaAthlete = settings.strava.athleteName,
+            rydrConnected = rydr.isConfigured(), rydrAthlete = settings.rydr.athleteName,
+        )
     }
 
     fun loadStravaRoutes() = run(str(R.string.busy_strava_routes)) {

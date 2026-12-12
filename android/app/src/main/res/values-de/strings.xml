@@ -38,7 +38,6 @@
     <string name="auto_upload">Neue Fahrten automatisch hochladen</string>
     <string name="strava_logout">Abmelden</string>
     <string name="strava_setup_hint">Eigene API-Anwendung unter strava.com/settings/api anlegen (Callback-Domain: localhost) und die Daten hier eintragen.</string>
-    <string name="strava_connect">Mit Strava verbinden</string>
     <string name="pairing_cancelled">Kopplung abgebrochen</string>
     <string name="pairing_failed">Kopplung fehlgeschlagen: %s</string>
     <string name="unknown_error">unbekannter Fehler</string>
@@ -65,9 +64,6 @@
     <string name="err_gpx">GPX konnte nicht gelesen werden: %s</string>
     <string name="busy_sending_route">Sende Route …</string>
     <string name="msg_route_sent">Route „%s“ ist auf dem Gerät</string>
-    <string name="msg_strava_cancelled">Strava-Anmeldung abgebrochen</string>
-    <string name="busy_strava_connecting">Verbinde mit Strava …</string>
-    <string name="msg_strava_connected">Mit Strava verbunden</string>
     <string name="busy_strava_routes">Lade Strava-Routen …</string>
     <string name="busy_strava_route">Lade Route von Strava …</string>
     <string name="svc_connecting">Verbinde mit dem Radcomputer …</string>
@@ -81,8 +77,6 @@
     <string name="err_no_scanner">BLE-Scanner nicht verfügbar</string>
     <string name="err_route_rejected">Gerät hat die Route abgelehnt (Code %d)</string>
     <string name="err_delete_failed">Löschen fehlgeschlagen (Code %d)</string>
-    <string name="err_strava_not_connected">Nicht mit Strava verbunden</string>
-    <string name="err_strava_timeout">Strava verarbeitet die Datei noch (Zeitüberschreitung)</string>
     <string name="weather_title">Wetter</string>
     <string name="weather_switch">Wetter an den Radcomputer senden</string>
     <string name="weather_desc">Vorhersage von Open-Meteo für deinen ungefähren Standort (auf etwa 1 km gerundet).</string>
@@ -101,4 +95,13 @@
         <item quantity="one">%d neue Fahrt importiert</item>
         <item quantity="other">%d neue Fahrten importiert</item>
     </plurals>
+    <string name="err_not_connected">Nicht mit %s verbunden</string>
+    <string name="err_upload_timeout">%s verarbeitet die Datei noch (Zeitüberschreitung)</string>
+    <string name="msg_login_cancelled">%s-Anmeldung abgebrochen</string>
+    <string name="busy_connecting_to">Verbinde mit %s …</string>
+    <string name="msg_connected_to">Mit %s verbunden</string>
+    <string name="connect_with">Mit %s verbinden</string>
+    <string name="upload_to">Zu %s hochladen</string>
+    <string name="server_address">Serveradresse</string>
+    <string name="rydr_setup_hint">Rydr ist eine selbst gehostete Strava-Alternative. Freewheel in Rydr unter Einstellungen → Apps anmelden (Callback-Domain: localhost) und hier die Adresse und die Daten eintragen.</string>
 </resources>

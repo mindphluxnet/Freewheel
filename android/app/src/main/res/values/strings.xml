@@ -40,7 +40,6 @@
     <string name="auto_upload">Upload new rides automatically</string>
     <string name="strava_logout">Log out</string>
     <string name="strava_setup_hint">Create your own API application at strava.com/settings/api (authorization callback domain: localhost) and enter its details here.</string>
-    <string name="strava_connect">Connect with Strava</string>
     <string name="pairing_cancelled">Pairing cancelled</string>
     <string name="pairing_failed">Pairing failed: %s</string>
     <string name="unknown_error">unknown error</string>
@@ -67,9 +66,6 @@
     <string name="err_gpx">Could not read GPX file: %s</string>
     <string name="busy_sending_route">Sending route …</string>
     <string name="msg_route_sent">Route “%s” is on the device</string>
-    <string name="msg_strava_cancelled">Strava login cancelled</string>
-    <string name="busy_strava_connecting">Connecting to Strava …</string>
-    <string name="msg_strava_connected">Connected to Strava</string>
     <string name="busy_strava_routes">Loading Strava routes …</string>
     <string name="busy_strava_route">Downloading route from Strava …</string>
     <string name="svc_connecting">Connecting to the bike computer …</string>
@@ -83,8 +79,6 @@
     <string name="err_no_scanner">BLE scanner not available</string>
     <string name="err_route_rejected">The device rejected the route (code %d)</string>
     <string name="err_delete_failed">Deleting failed (code %d)</string>
-    <string name="err_strava_not_connected">Not connected to Strava</string>
-    <string name="err_strava_timeout">Strava is still processing the file (timeout)</string>
     <string name="weather_title">Weather</string>
     <string name="weather_switch">Send weather to the bike computer</string>
     <string name="weather_desc">Forecast from Open-Meteo for your approximate location (rounded to about 1 km).</string>
@@ -103,4 +97,13 @@
         <item quantity="one">%d new ride imported</item>
         <item quantity="other">%d new rides imported</item>
     </plurals>
+    <string name="err_not_connected">Not connected to %s</string>
+    <string name="err_upload_timeout">%s is still processing the file (timeout)</string>
+    <string name="msg_login_cancelled">%s login cancelled</string>
+    <string name="busy_connecting_to">Connecting to %s …</string>
+    <string name="msg_connected_to">Connected to %s</string>
+    <string name="connect_with">Connect with %s</string>
+    <string name="upload_to">Upload to %s</string>
+    <string name="server_address">Server address</string>
+    <string name="rydr_setup_hint">Rydr is a self-hosted Strava alternative. In Rydr, register Freewheel under Settings → Apps (callback domain: localhost) and enter the address and its details here.</string>
 </resources>

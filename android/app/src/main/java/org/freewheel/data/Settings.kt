@@ -1,6 +1,7 @@
 package org.freewheel.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import org.freewheel.BuildConfig
 
@@ -40,37 +41,59 @@ class Settings(context: Context) {
             else { putFloat("loc_lat", v.first.toFloat()); putFloat("loc_lon", v.second.toFloat()); putLong("loc_time", v.third) }
         }
 
-    // --- Strava ---------------------------------------------------------------
-    var stravaClientId: String
-        get() = p.getString("strava_client_id", null) ?: BuildConfig.STRAVA_CLIENT_ID
-        set(v) = p.edit { putString("strava_client_id", v.trim()) }
+    // --- upload services ------------------------------------------------------
+    /** Strava, with the user's own API application. */
+    val strava = ApiAccount(p, "strava", BuildConfig.STRAVA_CLIENT_ID, BuildConfig.STRAVA_CLIENT_SECRET)
 
-    var stravaClientSecret: String
-        get() = p.getString("strava_client_secret", null) ?: BuildConfig.STRAVA_CLIENT_SECRET
-        set(v) = p.edit { putString("strava_client_secret", v.trim()) }
+    /** A self-hosted Rydr (github.com/mindphluxnet/Rydr), which speaks Strava's API. */
+    val rydr = ApiAccount(p, "rydr")
 
-    var stravaAccessToken: String?
-        get() = p.getString("strava_access", null)
-        set(v) = p.edit { putString("strava_access", v) }
+    /** Address of the Rydr server, e.g. https://rydr.example.org (no trailing slash). */
+    var rydrUrl: String
+        get() = p.getString("rydr_url", "") ?: ""
+        set(v) = p.edit { putString("rydr_url", v.trim().trimEnd('/')) }
+}
 
-    var stravaRefreshToken: String?
-        get() = p.getString("strava_refresh", null)
-        set(v) = p.edit { putString("strava_refresh", v) }
+/**
+ * OAuth client details and tokens of one Strava-compatible service, stored
+ * under "<prefix>_…" (the Strava keys are those of earlier versions).
+ */
+class ApiAccount(
+    private val p: SharedPreferences,
+    private val prefix: String,
+    private val defaultClientId: String = "",
+    private val defaultClientSecret: String = "",
+) {
+    var clientId: String
+        get() = p.getString("${prefix}_client_id", null) ?: defaultClientId
+        set(v) = p.edit { putString("${prefix}_client_id", v.trim()) }
 
-    var stravaExpiresAt: Long
-        get() = p.getLong("strava_expires", 0)
-        set(v) = p.edit { putLong("strava_expires", v) }
+    var clientSecret: String
+        get() = p.getString("${prefix}_client_secret", null) ?: defaultClientSecret
+        set(v) = p.edit { putString("${prefix}_client_secret", v.trim()) }
 
-    var stravaAthleteId: Long
-        get() = p.getLong("strava_athlete", 0)
-        set(v) = p.edit { putLong("strava_athlete", v) }
+    var accessToken: String?
+        get() = p.getString("${prefix}_access", null)
+        set(v) = p.edit { putString("${prefix}_access", v) }
 
-    var stravaAthleteName: String?
-        get() = p.getString("strava_athlete_name", null)
-        set(v) = p.edit { putString("strava_athlete_name", v) }
+    var refreshToken: String?
+        get() = p.getString("${prefix}_refresh", null)
+        set(v) = p.edit { putString("${prefix}_refresh", v) }
 
-    fun clearStrava() = p.edit {
-        remove("strava_access"); remove("strava_refresh"); remove("strava_expires")
-        remove("strava_athlete"); remove("strava_athlete_name")
+    var expiresAt: Long
+        get() = p.getLong("${prefix}_expires", 0)
+        set(v) = p.edit { putLong("${prefix}_expires", v) }
+
+    var athleteId: Long
+        get() = p.getLong("${prefix}_athlete", 0)
+        set(v) = p.edit { putLong("${prefix}_athlete", v) }
+
+    var athleteName: String?
+        get() = p.getString("${prefix}_athlete_name", null)
+        set(v) = p.edit { putString("${prefix}_athlete_name", v) }
+
+    fun clear() = p.edit {
+        remove("${prefix}_access"); remove("${prefix}_refresh"); remove("${prefix}_expires")
+        remove("${prefix}_athlete"); remove("${prefix}_athlete_name")
     }
 }

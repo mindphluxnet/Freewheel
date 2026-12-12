@@ -20,7 +20,6 @@ import org.freewheel.FreewheelApp
 import org.freewheel.R
 import org.freewheel.sync.Presence
 import org.freewheel.sync.SyncEngine
-import org.freewheel.upload.StravaClient
 
 class MainActivity : ComponentActivity() {
     private val engine: SyncEngine get() = (application as FreewheelApp).engine
@@ -60,7 +59,7 @@ class MainActivity : ComponentActivity() {
                 App(
                     engine,
                     onPickGpx = { pickGpx.launch(arrayOf("*/*")) },
-                    onStravaLogin = { CustomTabsIntent.Builder().build().launchUrl(this, engine.strava.authorizeUri()) },
+                    onLogin = { service -> CustomTabsIntent.Builder().build().launchUrl(this, service.authorizeUri()) },
                     onAutoSync = ::setAutoSync,
                     onWeather = ::setWeather,
                     onWeatherBackground = { backgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) },
@@ -114,7 +113,7 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val data: Uri? = intent.data
         when {
-            data != null && data.toString().startsWith(StravaClient.REDIRECT_URI) -> engine.handleStravaRedirect(data)
+            data != null && engine.serviceFor(data) != null -> engine.handleRedirect(engine.serviceFor(data)!!, data)
             intent.action == Intent.ACTION_SEND ->
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(engine::importGpx)
             intent.action == Intent.ACTION_VIEW && data != null -> engine.importGpx(data)

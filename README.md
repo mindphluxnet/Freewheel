@@ -6,7 +6,8 @@ for the vendor app, reduced to what matters:
 - **Import rides** from the device as FIT files (over Bluetooth LE, no cloud account)
 - **Send routes** to the device: any GPX file (e.g. exported from Komoot and shared
   to the app) or your Strava routes
-- **Upload rides** to Strava, using your own Strava API application
+- **Upload rides** to Strava, using your own Strava API application, and/or to a
+  self-hosted [Rydr](https://github.com/mindphluxnet/Rydr)
 - **Automatic sync**: Android wakes the app when the paired bike computer is
   nearby; new rides are imported and uploaded, also right after a ride ends
 - **Weather** on the device (optional): forecast from [Open-Meteo](https://open-meteo.com)
@@ -21,8 +22,8 @@ Not affiliated with iGPSPORT, Strava or Komoot.
 ## Status
 
 Early but working: device sync (manual and automatic), FIT download, route
-upload/delete, Strava OAuth/upload/routes, time sync, weather. Uploads go through an `UploadTarget` interface so
-other services (e.g. a self-hosted server) can be added.
+upload/delete, Strava OAuth/upload/routes, Rydr upload, time sync, weather. Uploads go through an
+`UploadTarget` interface; Strava and Rydr share one client (`StravaApiClient`), since Rydr speaks Strava's API.
 
 ## Building
 
@@ -41,6 +42,14 @@ Create your own API application at <https://www.strava.com/settings/api> with
 app's settings. Optionally put them into a git-ignored `strava.json`
 (`{"client_id": "…", "client_secret": "…"}`) in the repository root to have them
 prefilled in debug builds.
+
+## Rydr
+
+[Rydr](https://github.com/mindphluxnet/Rydr) is a self-hosted Strava alternative
+with a Strava-compatible API. In Rydr, register Freewheel under *Settings → Apps*
+(callback domain `localhost`), then enter the server address, Client ID and Secret
+in the app's settings. Rides are uploaded to every connected service; Rydr
+recognises rides it already has (e.g. from a Strava export).
 
 ## Translations
 

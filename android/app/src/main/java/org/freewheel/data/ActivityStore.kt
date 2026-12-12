@@ -22,7 +22,10 @@ data class Ride(
     val elapsedS: Double? = null,
     val ascentM: Int? = null,
     val uploads: Map<String, UploadState> = emptyMap(),
-)
+) {
+    /** The service with this id has the ride (uploaded now or before). */
+    fun uploadedTo(id: String) = uploads[id]?.status.let { it == UploadState.Status.DONE || it == UploadState.Status.DUPLICATE }
+}
 
 /** FIT files in app storage plus a small JSON index. */
 class ActivityStore(context: Context) {
