@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 App(
                     engine,
+                    (application as FreewheelApp).lights,
                     onPickGpx = { pickGpx.launch(arrayOf("*/*")) },
                     onLogin = { service -> CustomTabsIntent.Builder().build().launchUrl(this, service.authorizeUri()) },
                     onAutoSync = ::setAutoSync,
@@ -66,6 +67,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as FreewheelApp).lights.setForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as FreewheelApp).lights.setForeground(false)
     }
 
     override fun onResume() {

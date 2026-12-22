@@ -200,6 +200,44 @@ means a ride was finished and saved; Freewheel then lists and downloads new
 activities (with retries, as the FIT file may not be written yet). The
 vendor app uses the same transition to start its ride sync.
 
+## Bike lights (service 106, channel "first") – partly verified
+
+Newer iGPSPORT lights (VS1200S verified; VS500, VS800S, VS1800(S), TL50 by the vendor
+app's code) use the same 20-byte frames on the FIRST channel (`…ca9e`). Only that
+channel exists, plus Device Information and Battery (`0x180F`/`0x2A19`). Lights
+named exactly `TL30`, `VS1200` or `VS800` use an older protocol (service 105,
+`PeripheralLight`) that is not implemented. A name ending in `_U` (e.g. `TL50_U`)
+is the Goodix boot loader (only service `a6ed0401-…`): the light is in update mode.
+
+Header: byte 1 = 106, byte 2 = sub-service, byte 4 = operation (1 SET, 2 GET).
+Payload `blt_message_format`: 1 service (106), 2 operation, 3 sub-service, plus
+one data field:
+
+| sub | name         | GET answer field                                   | SET field |
+|-----|--------------|----------------------------------------------------|-----------|
+| 0   | LIGHT_CFG    | 5 `{1 light type (1 front, 0 tail), 2 count}` – answer has sub 0xFF in the header | – |
+| 1   | MODE_SUP     | 6 repeated `{1 mode, 2 type (1 custom), 3 enabled, 4 {1 editable}}` | – |
+| 2   | MODE_CUR     | 13 `{1 mode}`                                      | 13 `{1 mode}` – verified |
+| 4   | SMT_CONFIG   | 9 repeated `{1 config, 2 status, 3 {1 user data}}`  | 10 (one entry) |
+| 5   | LEFT_TIME    | 14 `{1 time}` (VS1200S: 0)                          | – |
+| 6   | BAT_PCT      | 15 `{13 percent}` (VS1200S: 0, like the battery service) | – |
+| 9   | RIDE_CFG     | VS1200S: result 1 (not supported)                   | – |
+
+SET is answered by a result frame (kind 2, same service/sub/op, byte 7 = 0 on
+success). A mode change, also by the light's button, is pushed as a kind-3 frame
+`03 6a 02 ff 01 ff ff <mode>`; a second push `03 6b 03 …` (service 107) follows.
+
+Modes (`BLE_LIGHT_MODE`): 0 off, 1 high, 2 medium, 3 low, 4 flash high, 5 flash
+low, 6 gradient, 7–12 high/low beam steps, 16 super high, 17 SOS, 32–41 special,
+64–75 custom. VS1200S reports 2, 1, 4, 5, 64.
+
+Smart configs (`BLE_LIGHT_CONFIG_SUP`), status 0 off / 1 on / 2 follow device:
+2 brake light, 3 auto light (sensor), 4 auto sleep (user data = waiting time in s),
+5 off with the bike computer, 6 group ride, 9 brightness by speed, 13 dim when
+stopped (user data = waiting time in s), 15 power saving at low battery, 17 knock.
+The vendor app offers waiting times of 30 s to 20 min in 30 s steps. VS1200S
+reports 5 off, 3 on, 9 off, 4 on (120 s), 13 on (120 s), 15 on.
+
 ## Open points
 
 - Confirm the cycling status push during a real ride.

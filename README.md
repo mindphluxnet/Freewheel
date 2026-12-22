@@ -9,6 +9,9 @@ for the vendor app, reduced to what matters:
 - **Receive GPX from a computer**: *Routes → Receive from computer* starts a small web
   server in the local Wi-Fi; open the shown address in a browser and drop GPX files there,
   or `curl -T route.gpx http://<phone>:8765/<token>/`. Stops after 10 minutes without a file.
+- **Bike lights** (VS1200S and TL50 verified; other models of the same generation
+  should work): battery, switch the mode, and the light's own settings such as light
+  sensor, auto standby with waiting time or "off with the bike computer"
 - **Upload rides** to Strava, using your own Strava API application, and/or to a
   self-hosted [Rydr](https://github.com/mindphluxnet/Rydr)
 - **Automatic sync**: Android wakes the app when the paired bike computer is

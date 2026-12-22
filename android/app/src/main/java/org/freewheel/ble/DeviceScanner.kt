@@ -12,7 +12,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-/** Finds iGPSPORT bike computers by their advertised name. */
+data class ScanHit(val device: BluetoothDevice, val name: String, val rssi: Int) {
+    val address: String get() = device.address
+}
+
+/** Finds iGPSPORT devices by their advertised name. */
 class DeviceScanner(private val context: Context) {
 
     @SuppressLint("MissingPermission")
@@ -46,6 +50,43 @@ class DeviceScanner(private val context: Context) {
                 cont.invokeOnCancellation { runCatching { scanner.stopScan(cb) } }
             }
         }
+    }
+
+    /**
+     * Scans for [timeoutMs] or until [done] is true for what was found so far;
+     * returns every device whose advertised name matches [filter], strongest first.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun scan(
+        timeoutMs: Long,
+        filter: (String) -> Boolean,
+        onUpdate: (List<ScanHit>) -> Unit = {},
+        done: (Map<String, ScanHit>) -> Boolean = { false },
+    ): List<ScanHit> {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: throw DeviceException(context.getString(R.string.err_no_bluetooth))
+        if (!adapter.isEnabled) throw DeviceException(context.getString(R.string.err_bt_off))
+        val scanner = adapter.bluetoothLeScanner ?: throw DeviceException(context.getString(R.string.err_no_scanner))
+        val hits = java.util.concurrent.ConcurrentHashMap<String, ScanHit>()
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val name = result.scanRecord?.deviceName ?: result.device.name ?: return
+                if (!filter(name)) return
+                val isNew = !hits.containsKey(result.device.address)
+                hits[result.device.address] = ScanHit(result.device, name, result.rssi)
+                if (isNew) onUpdate(hits.values.sortedByDescending { it.rssi })
+            }
+        }
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        scanner.startScan(null, settings, cb)
+        try {
+            withTimeoutOrNull(timeoutMs) {
+                while (!done(hits)) kotlinx.coroutines.delay(200)
+            }
+        } finally {
+            runCatching { scanner.stopScan(cb) }
+        }
+        return hits.values.sortedByDescending { it.rssi }
     }
 
     companion object {

@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import org.freewheel.R
 import org.freewheel.data.Ride
+import org.freewheel.light.LightController
 import org.freewheel.data.UploadState
 import org.freewheel.protocol.DeviceRoute
 import org.freewheel.sync.SyncEngine
@@ -76,12 +78,15 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Tab(@StringRes val label: Int) { RIDES(R.string.tab_rides), ROUTES(R.string.tab_routes), SETTINGS(R.string.tab_settings) }
+private enum class Tab(@StringRes val label: Int) {
+    RIDES(R.string.tab_rides), ROUTES(R.string.tab_routes), LIGHTS(R.string.tab_lights), SETTINGS(R.string.tab_settings)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App(
     vm: SyncEngine,
+    lights: LightController,
     onPickGpx: () -> Unit,
     onLogin: (StravaApiClient) -> Unit,
     onAutoSync: (Boolean) -> Unit,
@@ -94,6 +99,10 @@ fun App(
 
     LaunchedEffect(s.message) {
         s.message?.let { snackbar.showSnackbar(it); vm.dismissMessage() }
+    }
+    val lightMessage = lights.state.collectAsState().value.message
+    LaunchedEffect(lightMessage) {
+        lightMessage?.let { snackbar.showSnackbar(it); lights.dismissMessage() }
     }
 
     Scaffold(
@@ -122,13 +131,12 @@ fun App(
                         selected = tab == t,
                         onClick = { tab = t },
                         icon = {
-                            Icon(
-                                when (t) {
-                                    Tab.RIDES -> Icons.AutoMirrored.Filled.List
-                                    Tab.ROUTES -> Icons.Filled.Place
-                                    Tab.SETTINGS -> Icons.Filled.Settings
-                                }, contentDescription = null,
-                            )
+                            when (t) {
+                                Tab.RIDES -> Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
+                                Tab.ROUTES -> Icon(Icons.Filled.Place, contentDescription = null)
+                                Tab.LIGHTS -> Icon(painterResource(R.drawable.ic_light), contentDescription = null)
+                                Tab.SETTINGS -> Icon(Icons.Filled.Settings, contentDescription = null)
+                            }
                         },
                         label = { Text(stringResource(t.label)) },
                     )
@@ -150,6 +158,7 @@ fun App(
             when (tab) {
                 Tab.RIDES -> RidesScreen(s, vm)
                 Tab.ROUTES -> RoutesScreen(s, vm, onPickGpx)
+                Tab.LIGHTS -> LightsScreen(lights)
                 Tab.SETTINGS -> SettingsScreen(s, vm, onLogin, onAutoSync, onWeather, onWeatherBackground)
             }
         }

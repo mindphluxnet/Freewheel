@@ -41,6 +41,14 @@ class Settings(context: Context) {
             else { putFloat("loc_lat", v.first.toFloat()); putFloat("loc_lon", v.second.toFloat()); putLong("loc_time", v.third) }
         }
 
+    /** Bike lights added by the user, in the order they were added. */
+    var lights: List<SavedLight>
+        get() = p.getString("lights", "").orEmpty().lines().filter { it.isNotBlank() }.mapNotNull { line ->
+            val (address, name) = line.split('|', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+            SavedLight(address, name)
+        }
+        set(v) = p.edit { putString("lights", v.joinToString("\n") { "${it.address}|${it.name}" }) }
+
     /** Secret path segment of the GPX receiver URL; kept so the browser bookmark stays valid. */
     val receiverToken: String
         get() = p.getString("receiver_token", null)
@@ -58,6 +66,8 @@ class Settings(context: Context) {
         get() = p.getString("rydr_url", "") ?: ""
         set(v) = p.edit { putString("rydr_url", v.trim().trimEnd('/')) }
 }
+
+data class SavedLight(val address: String, val name: String)
 
 /**
  * OAuth client details and tokens of one Strava-compatible service, stored
