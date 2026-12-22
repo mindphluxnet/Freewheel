@@ -41,6 +41,11 @@ class Settings(context: Context) {
             else { putFloat("loc_lat", v.first.toFloat()); putFloat("loc_lon", v.second.toFloat()); putLong("loc_time", v.third) }
         }
 
+    /** Secret path segment of the GPX receiver URL; kept so the browser bookmark stays valid. */
+    val receiverToken: String
+        get() = p.getString("receiver_token", null)
+            ?: org.freewheel.transfer.GpxReceiver.newToken().also { t -> p.edit { putString("receiver_token", t) } }
+
     // --- upload services ------------------------------------------------------
     /** Strava, with the user's own API application. */
     val strava = ApiAccount(p, "strava", BuildConfig.STRAVA_CLIENT_ID, BuildConfig.STRAVA_CLIENT_SECRET)

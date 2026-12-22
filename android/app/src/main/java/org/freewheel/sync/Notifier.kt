@@ -72,11 +72,29 @@ class Notifier(private val ctx: Context) {
         )
     }
 
+    /** A route came in from the computer while the phone may be locked. */
+    fun routeReceived(name: String) {
+        if (!allowed()) return
+        nm.notify(
+            ID_ROUTE,
+            Notification.Builder(ctx, CH_UPLOADS)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(ctx.getString(R.string.notif_route_received))
+                .setContentText(name)
+                .setContentIntent(openApp())
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun cancelRouteReceived() = nm.cancel(ID_ROUTE)
+
     private fun allowed() =
         ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     companion object {
         const val ID_SERVICE = 1
+        private const val ID_ROUTE = 2
         private const val CH_SERVICE = "service"
         private const val CH_UPLOADS = "uploads"
     }

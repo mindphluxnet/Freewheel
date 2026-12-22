@@ -30,6 +30,7 @@ import org.freewheel.protocol.DeviceActivity
 import org.freewheel.protocol.DeviceRoute
 import org.freewheel.protocol.Gpx
 import org.freewheel.protocol.Track
+import org.freewheel.transfer.GpxReceiver
 import org.freewheel.upload.RemoteRoute
 import org.freewheel.upload.StravaApiClient
 import org.freewheel.upload.UploadResult
@@ -38,6 +39,9 @@ import org.freewheel.weather.Locator
 import org.freewheel.weather.OpenMeteo
 import org.freewheel.protocol.WeatherReport
 import org.freewheel.protocol.WeatherRequest
+import java.io.IOException
+import java.io.InputStream
+import java.util.Locale
 
 /** A GPX route waiting for confirmation before it is sent to the device. */
 data class PendingRoute(val name: String, val track: Track, val distanceM: Double, val ascentM: Double)
@@ -55,7 +59,10 @@ data class UiState(
     val stravaAthlete: String? = null,
     val rydrConnected: Boolean = false,
     val rydrAthlete: String? = null,
-    val pendingRoute: PendingRoute? = null,
+    /** GPX routes waiting for confirmation, oldest first; the dialog shows the first. */
+    val pendingRoutes: List<PendingRoute> = emptyList(),
+    /** Address of the running GPX receiver for the computer, or null when it is off. */
+    val receiverUrl: String? = null,
     val autoSync: Boolean = false,
     val weatherEnabled: Boolean = false,
     /** Location may be used while the app is closed ("allow all the time"). */
@@ -275,21 +282,76 @@ class SyncEngine(private val context: Context) {
     /** Called for GPX files shared to the app or picked by the user. */
     fun importGpx(uri: Uri) {
         try {
-            val track = context.contentResolver.openInputStream(uri)!!.use { Gpx.parse(it) }
-            val (dist, asc) = track.stats()
-            val fallback = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: str(R.string.route_fallback_name)
-            _state.update { it.copy(pendingRoute = PendingRoute(track.name ?: fallback, track, dist, asc)) }
+            val fallback = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+            context.contentResolver.openInputStream(uri)!!.use { queueGpx(it, fallback) }
         } catch (e: Exception) {
             message(str(R.string.err_gpx, e.message ?: e.javaClass.simpleName))
         }
     }
 
-    fun cancelPendingRoute() = _state.update { it.copy(pendingRoute = null) }
+    /** Parses a GPX file and queues it for confirmation; throws if it is no usable GPX. */
+    private fun queueGpx(input: InputStream, fileName: String?): PendingRoute {
+        val track = Gpx.parse(input)
+        val (dist, asc) = track.stats()
+        val name = track.name ?: fileName?.takeIf { it.isNotBlank() } ?: str(R.string.route_fallback_name)
+        val p = PendingRoute(name, track, dist, asc)
+        _state.update { it.copy(pendingRoutes = it.pendingRoutes + p) }
+        return p
+    }
+
+    fun cancelPendingRoute() = dequeueRoute()
 
     fun sendPendingRoute(name: String) {
-        val p = _state.value.pendingRoute ?: return
-        _state.update { it.copy(pendingRoute = null) }
+        if (lock.isLocked || uiJob?.isActive == true) return // keep it queued until the device is free
+        val p = dequeueRoute() ?: return
         run(str(R.string.busy_sending_route)) { sendTrack(name, p.track) }
+    }
+
+    private fun dequeueRoute(): PendingRoute? {
+        val p = _state.value.pendingRoutes.firstOrNull() ?: return null
+        _state.update { it.copy(pendingRoutes = it.pendingRoutes - p) }
+        if (_state.value.pendingRoutes.isEmpty()) notifier.cancelRouteReceived()
+        return p
+    }
+
+    // --- GPX receiver for the computer (local network) --------------------------
+    private var receiver: GpxReceiver? = null
+
+    fun startReceiver() {
+        if (receiver != null) return
+        val ip = GpxReceiver.localAddress() ?: return message(str(R.string.err_receiver_no_network))
+        val token = settings.receiverToken
+        lateinit var r: GpxReceiver
+        r = GpxReceiver(
+            token,
+            onFile = ::receiveGpx,
+            onStopped = { scope.launch { if (receiver === r) stopReceiver() } },
+        )
+        val port = try {
+            r.start()
+        } catch (e: IOException) {
+            return message(str(R.string.err_receiver_start, e.message ?: e.javaClass.simpleName))
+        }
+        receiver = r
+        _state.update { it.copy(receiverUrl = "http://$ip:$port/$token") }
+    }
+
+    fun stopReceiver() {
+        val r = receiver ?: return
+        receiver = null
+        _state.update { it.copy(receiverUrl = null) }
+        r.stop()
+    }
+
+    /** Runs on the receiver's thread; the result is shown in the browser. */
+    private fun receiveGpx(fileName: String, bytes: ByteArray): String {
+        val p = try {
+            queueGpx(bytes.inputStream(), fileName.substringBeforeLast('.'))
+        } catch (e: Exception) {
+            throw IllegalArgumentException(str(R.string.err_gpx, e.message ?: e.javaClass.simpleName), e)
+        }
+        notifier.routeReceived(p.name)
+        return str(R.string.receiver_queued, p.name, String.format(Locale.getDefault(), "%.1f km", p.distanceM / 1000))
     }
 
     private suspend fun sendTrack(name: String, track: Track) {

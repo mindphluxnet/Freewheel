@@ -104,4 +104,12 @@
     <string name="upload_to">Zu %s hochladen</string>
     <string name="server_address">Serveradresse</string>
     <string name="rydr_setup_hint">Rydr ist eine selbst gehostete Strava-Alternative. Freewheel in Rydr unter Einstellungen → Apps anmelden (Callback-Domain: localhost) und hier die Adresse und die Daten eintragen.</string>
+    <string name="receiver_start">Vom Computer empfangen</string>
+    <string name="receiver_open">Am Computer im Browser öffnen:</string>
+    <string name="receiver_hint">Computer und Handy müssen im selben WLAN sein. Schaltet sich nach 10 Minuten ohne Datei selbst ab.</string>
+    <string name="receiver_stop">Beenden</string>
+    <string name="receiver_queued">Empfangen – „%1$s“ (%2$s) am Handy bestätigen</string>
+    <string name="err_receiver_no_network">Keine WLAN-Verbindung – der Computer kann das Handy nicht erreichen.</string>
+    <string name="err_receiver_start">Empfang konnte nicht starten: %s</string>
+    <string name="notif_route_received">Route empfangen – zum Senden tippen</string>
 </resources>

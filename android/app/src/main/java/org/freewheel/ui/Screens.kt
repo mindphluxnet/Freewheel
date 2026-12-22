@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -59,6 +60,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -153,11 +155,14 @@ fun App(
         }
     }
 
-    s.pendingRoute?.let { p ->
+    s.pendingRoutes.firstOrNull()?.let { p ->
         var name by remember(p) { mutableStateOf(p.name) }
+        val queued = s.pendingRoutes.size
         AlertDialog(
             onDismissRequest = vm::cancelPendingRoute,
-            title = { Text(stringResource(R.string.route_send_title)) },
+            title = {
+                Text(stringResource(R.string.route_send_title) + if (queued > 1) " (1/$queued)" else "")
+            },
             text = {
                 Column {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.route_name)) }, singleLine = true)
@@ -165,7 +170,7 @@ fun App(
                     Text("${km(p.distanceM)} · ${ascent(p.ascentM)} · ${pluralStringResource(R.plurals.route_points, p.track.points.size, p.track.points.size)}")
                 }
             },
-            confirmButton = { Button(onClick = { vm.sendPendingRoute(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.send)) } },
+            confirmButton = { Button(onClick = { vm.sendPendingRoute(name) }, enabled = name.isNotBlank() && s.busy == null) { Text(stringResource(R.string.send)) } },
             dismissButton = { TextButton(onClick = vm::cancelPendingRoute) { Text(stringResource(R.string.cancel)) } },
         )
     }
@@ -272,12 +277,39 @@ private fun DeviceRoutes(s: UiState, vm: SyncEngine, onPickGpx: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
+            Receiver(s.receiverUrl, onStart = vm::startReceiver, onStop = vm::stopReceiver)
         }
         val dev = s.deviceRoutes
         when {
             dev == null -> item { Hint(stringResource(R.string.not_loaded)) }
             dev.isEmpty() -> item { Hint(stringResource(R.string.routes_device_empty)) }
             else -> items(dev, key = { "dev-${it.id}" }) { r -> DeviceRouteRow(r, idle) { vm.deleteRoute(r) } }
+        }
+    }
+}
+
+/** Switch for the GPX receiver; while it runs, the address to open on the computer. */
+@Composable
+private fun Receiver(url: String?, onStart: () -> Unit, onStop: () -> Unit) {
+    if (url == null) {
+        OutlinedButton(onClick = onStart, modifier = Modifier.padding(bottom = 8.dp)) { Text(stringResource(R.string.receiver_start)) }
+        return
+    }
+    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.receiver_open), style = MaterialTheme.typography.bodyMedium)
+            SelectionContainer {
+                Text(
+                    url.removePrefix("http://"),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+            Text(stringResource(R.string.receiver_hint), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onStop) { Text(stringResource(R.string.receiver_stop)) }
+            }
         }
     }
 }

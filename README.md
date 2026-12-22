@@ -6,6 +6,9 @@ for the vendor app, reduced to what matters:
 - **Import rides** from the device as FIT files (over Bluetooth LE, no cloud account)
 - **Send routes** to the device: any GPX file (e.g. exported from Komoot and shared
   to the app) or your Strava routes
+- **Receive GPX from a computer**: *Routes → Receive from computer* starts a small web
+  server in the local Wi-Fi; open the shown address in a browser and drop GPX files there,
+  or `curl -T route.gpx http://<phone>:8765/<token>/`. Stops after 10 minutes without a file.
 - **Upload rides** to Strava, using your own Strava API application, and/or to a
   self-hosted [Rydr](https://github.com/mindphluxnet/Rydr)
 - **Automatic sync**: Android wakes the app when the paired bike computer is
